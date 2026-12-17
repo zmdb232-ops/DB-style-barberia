@@ -7,8 +7,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BUSINESS } from "@/lib/config";
 import { formatDateLong, formatPrice, formatTime } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
+import { clientMessage, REMINDER_LABEL, waLink } from "@/lib/messages";
 import { formatPhone } from "@/lib/phone";
 import { addDays } from "@/lib/rules";
+import type { ReminderItem } from "@/lib/reminders";
 import type { Appointment, Block } from "@/lib/types";
 import { IconBack, IconBan, IconCalendar, IconChat, IconPlug, IconWhatsApp } from "./Icons";
 import { Logo } from "./Logo";
@@ -27,10 +29,8 @@ const STATUS: Record<string, string> = { confirmed: "Confirmada", completed: "Co
 const SWIPE_W = 176;
 
 interface StatusData {
-  whatsapp: { live: boolean };
   calendar: { configured: boolean; connected: string[] };
-  pendingReminders: number;
-  messages: { id: string; at: number; to: string; template: string; ok: boolean; dryRun: boolean; error?: string }[];
+  dueReminders: number;
 }
 
 async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; data: T & { error?: string } }> {
@@ -167,7 +167,7 @@ function Agenda({ today }: { today: string }) {
     };
   }, []);
 
-  async function act(id: string, action: "cancel" | "complete" | "noshow") {
+  async function act(id: string, action: "cancel" | "complete" | "noshow" | "confirm") {
     const r = await api<{ item: Appointment }>(`/api/admin/appointments/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -229,10 +229,16 @@ function Agenda({ today }: { today: string }) {
               <p className="display" style={{ fontSize: "var(--fs-lg)" }}>{selected.clientName}</p>
               <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>{selected.serviceName} · {formatTime(selected.time)} · {formatPrice(selected.price)}</p>
             </div>
-            <a className="btn btn-ghost btn-block" href={`https://wa.me/${selected.phone}`} target="_blank" rel="noopener noreferrer"><IconWhatsApp /> Escribir por WhatsApp</a>
+            {selected.status === "confirmed" && (
+              <a className="btn btn-primary btn-block" href={waLink(selected.phone, clientMessage("reminder_24h", selected, window.location.origin))} target="_blank" rel="noopener noreferrer" onClick={() => haptic()}>
+                <IconWhatsApp /> Enviar recordatorio por WhatsApp
+              </a>
+            )}
+            <a className="btn btn-ghost btn-block" href={`https://wa.me/${selected.phone}`} target="_blank" rel="noopener noreferrer"><IconWhatsApp /> Abrir chat vacío</a>
             <a className="btn btn-ghost btn-block" href={`tel:+${selected.phone}`}>Llamar {formatPhone(selected.phone)}</a>
             {selected.status === "confirmed" && (
               <>
+                {!selected.clientConfirmed && <button className="btn btn-ghost btn-block" onClick={() => act(selected.id, "confirm")}>Cliente confirmó</button>}
                 <button className="btn btn-primary btn-block" onClick={() => act(selected.id, "complete")}>Marcar completada</button>
                 <button className="btn btn-ghost btn-block" onClick={() => act(selected.id, "noshow")}>No asistió</button>
                 <button className="btn btn-danger btn-block" onClick={() => act(selected.id, "cancel")}>Cancelar cita</button>
@@ -251,7 +257,7 @@ function SwipeCard({ appt: a, onOpen, onComplete, onCancel, onAct }: {
   onOpen: () => void;
   onComplete: () => void;
   onCancel: () => void;
-  onAct: (id: string, action: "cancel" | "complete" | "noshow") => void;
+  onAct: (id: string, action: "cancel" | "complete" | "noshow" | "confirm") => void;
 }) {
   const controls = useAnimationControls();
   const swipeable = a.status === "confirmed";
@@ -391,40 +397,80 @@ function useStatus() {
   return { status, reload: load };
 }
 
+/** Mensajes de WhatsApp listos para enviar: un toque abre WhatsApp con el texto escrito. */
 function Messages() {
-  const { status, reload } = useStatus();
-  const [running, setRunning] = useState(false);
-  const [result, setResult] = useState("");
+  const [items, setItems] = useState<ReminderItem[] | null>(null);
+  const [error, setError] = useState("");
 
-  async function run() {
-    haptic();
-    setRunning(true);
-    const r = await api<{ sent: number; failed: number; skipped: number }>("/api/admin/reminders/run", { method: "POST" });
-    setRunning(false);
-    setResult(r.ok ? `Enviados: ${r.data.sent} · Fallidos: ${r.data.failed} · Omitidos: ${r.data.skipped}` : (r.data.error ?? "Error"));
-    void reload();
+  const load = useCallback(async () => {
+    const r = await api<{ items: ReminderItem[] }>("/api/admin/reminders");
+    if (r.ok) setItems(r.data.items);
+    else setError(r.data.error ?? "No se pudieron cargar los mensajes");
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function mark(id: string, action: "sent" | "skip") {
+    const r = await api<{ ok: boolean }>(`/api/admin/reminders/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (r.ok) {
+      haptic("success");
+      setItems((prev) => (prev ? (action === "skip" ? prev.filter((i) => i.id !== id) : prev.map((i) => (i.id === id ? { ...i, status: "sent" } : i))) : prev));
+    }
   }
+
+  const due = items?.filter((i) => i.status === "pending" && i.due) ?? [];
+  const upcoming = items?.filter((i) => i.status === "pending" && !i.due) ?? [];
+  const sent = items?.filter((i) => i.status === "sent") ?? [];
+
+  const Card = ({ i, action }: { i: ReminderItem; action: boolean }) => (
+    <div className="card stack" style={{ padding: 16 }}>
+      <div className="row-between">
+        <div>
+          <p style={{ fontWeight: 700 }}>{i.clientName}</p>
+          <p className="muted" style={{ fontSize: "var(--fs-xs)" }}>
+            {REMINDER_LABEL[i.kind]} · {i.serviceName} · <span style={{ textTransform: "capitalize" }}>{formatDateLong(i.date)}</span> {formatTime(i.time)}
+          </p>
+        </div>
+        {!action && <span className="badge">{i.status === "sent" ? "Enviado" : new Date(i.sendAt).toLocaleString("es-CO", { dateStyle: "short", timeStyle: "short" })}</span>}
+      </div>
+      <p className="muted" style={{ fontSize: "var(--fs-sm)", whiteSpace: "pre-line", borderLeft: "2px solid var(--gold-deep)", paddingLeft: 12 }}>{i.text}</p>
+      {action && (
+        <div className="row">
+          <a className="btn btn-primary btn-sm" href={i.link} target="_blank" rel="noopener noreferrer" onClick={() => { haptic(); void mark(i.id, "sent"); }}>
+            <IconWhatsApp width={16} height={16} /> Abrir en WhatsApp
+          </a>
+          <button className="btn btn-ghost btn-sm" onClick={() => mark(i.id, "skip")}>Omitir</button>
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="stack">
-      <div className="row-between">
-        <p className="muted">
-          Recordatorios pendientes: <b className="gold">{status ? status.pendingReminders : "…"}</b> · Se envían a las 24 h y 2 h antes de cada cita.
-        </p>
-        <button className="btn btn-ghost btn-sm" disabled={running} onClick={run}>{running ? "Procesando…" : "Procesar ahora"}</button>
-      </div>
-      {result && <p className="banner banner-ok">{result}</p>}
-      {!status && [0, 1, 2].map((i) => <Skeleton key={i} h={52} r={12} />)}
-      {status?.messages.length === 0 && <p className="muted">Todavía no se ha enviado ningún mensaje.</p>}
-      {status?.messages.map((m) => (
-        <div key={m.id} className="card row-between" style={{ padding: 16 }}>
-          <div>
-            <p style={{ fontWeight: 600 }}>{m.template}</p>
-            <p className="muted" style={{ fontSize: "var(--fs-xs)" }}>{new Date(m.at).toLocaleString("es-CO")} · {m.to}</p>
-          </div>
-          <span className={`badge ${m.ok ? "badge-completed" : "badge-canceled"}`}>{m.dryRun ? "Prueba" : m.ok ? "Enviado" : "Falló"}</span>
-        </div>
-      ))}
+      <p className="muted">
+        Los mensajes se generan solos con el texto ya escrito. Toca <b className="gold">Abrir en WhatsApp</b> y solo pulsa enviar. Aparecen cuando les toca: al reservar, 24 h y 2 h antes.
+      </p>
+      {error && <p className="banner" role="alert">{error}</p>}
+      {items === null && !error && [0, 1].map((i) => <Skeleton key={i} h={120} r={16} />)}
+
+      {items && (
+        <>
+          <p className="eyebrow">Por enviar ahora ({due.length})</p>
+          {due.length === 0 && <p className="muted">Nada pendiente por ahora.</p>}
+          {due.map((i) => <Card key={i.id} i={i} action />)}
+
+          {upcoming.length > 0 && <p className="eyebrow" style={{ marginTop: 16 }}>Programados ({upcoming.length})</p>}
+          {upcoming.map((i) => <Card key={i.id} i={i} action={false} />)}
+
+          {sent.length > 0 && <p className="eyebrow" style={{ marginTop: 16 }}>Enviados recientemente</p>}
+          {sent.map((i) => <Card key={i.id} i={i} action={false} />)}
+        </>
+      )}
     </div>
   );
 }
@@ -438,10 +484,10 @@ function Integrations({ barberId }: { barberId: string }) {
     <div className="grid-cards">
       <div className="card stack">
         <p className="eyebrow row"><IconWhatsApp width={16} height={16} /> WhatsApp</p>
-        {!status ? <Skeleton h={22} /> : status.whatsapp.live ? <p className="banner banner-ok">Conectado a la API de WhatsApp.</p> : (
-          <p className="banner">Modo prueba: los mensajes solo se registran. Configura <code>WA_TOKEN</code> y <code>WA_PHONE_ID</code> para enviarlos de verdad.</p>
-        )}
-        <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>Número del negocio: +{BUSINESS.whatsapp}. Confirmación al reservar, recordatorios a 24 h y 2 h con botones Confirmo / Cancelar, y avisos al barbero.</p>
+        <p className="banner banner-ok">Sin API: los mensajes se abren en tu WhatsApp ya escritos.</p>
+        <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>
+          Número del negocio: +{BUSINESS.whatsapp} (cámbialo en <code>NEXT_PUBLIC_BUSINESS_WHATSAPP</code>). Los clientes te avisan al reservar con un toque y tú les envías la confirmación y los recordatorios desde la pestaña Mensajes.
+        </p>
       </div>
       <div className="card stack">
         <p className="eyebrow row"><IconCalendar width={16} height={16} /> Google Calendar</p>

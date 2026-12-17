@@ -28,13 +28,11 @@ async function load(): Promise<DB> {
           id: "david",
           username: process.env.BARBER_USER ?? "david",
           passwordHash: process.env.BARBER_PASSWORD ? hashPassword(process.env.BARBER_PASSWORD) : "",
-          phone: process.env.BARBER_PHONE || undefined,
         },
       ],
       appointments: [],
       blocks: [],
       reminders: [],
-      messageLog: [],
     };
     await save(db);
     return db;

@@ -38,28 +38,16 @@ export interface Block {
   reason?: string;
 }
 
-export type ReminderKind = "confirmation" | "reminder_24h" | "reminder_2h" | "barber_new" | "barber_cancel";
+export type ReminderKind = "confirmation" | "reminder_24h" | "reminder_2h";
 
 export interface Reminder {
   id: string;
   appointmentId: string;
   kind: ReminderKind;
   sendAt: number;
-  status: "pending" | "sending" | "sent" | "failed" | "skipped";
-  attempts: number;
-  error?: string;
+  /** pending = por enviar; sent = ya se abrió/envió en WhatsApp; skipped = omitido. */
+  status: "pending" | "sent" | "skipped";
   sentAt?: number;
-}
-
-export interface MessageLog {
-  id: string;
-  at: number;
-  to: string;
-  template: string;
-  ok: boolean;
-  dryRun: boolean;
-  error?: string;
-  appointmentId: string;
 }
 
 export interface DB {
@@ -67,5 +55,4 @@ export interface DB {
   appointments: Appointment[];
   blocks: Block[];
   reminders: Reminder[];
-  messageLog: MessageLog[];
 }

@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "crypto";
 import { BARBERS, RULES } from "./config";
 import { createCalendarEvent, deleteCalendarEvent } from "./gcal";
 import { normalizePhone } from "./phone";
-import { processReminders, scheduleReminders } from "./reminders";
+import { scheduleReminders } from "./reminders";
 import { appointmentInterval, computeSlots, epoch, getService, isValidDate, isValidTime, type Interval } from "./rules";
 import { read, tx } from "./store";
 import type { Appointment, DB, Reminder } from "./types";
@@ -92,10 +92,9 @@ export async function createAppointment(input: BookingInput): Promise<Result<App
   return { ok: true, data: result.data.appt };
 }
 
-/** Trabajo posterior a reservar (se ejecuta con `after()`): Calendar + mensajes. */
+/** Trabajo posterior a reservar (se ejecuta con `after()`): crea el evento en Google Calendar. */
 export async function afterCreate(appt: Appointment) {
   await createCalendarEvent(appt).catch((e) => console.error("[gcal]", e));
-  await processReminders().catch((e) => console.error("[reminders]", e));
 }
 
 export const findByToken = (token: string) => read((db) => db.appointments.find((a) => a.manageToken === token) ?? null);
@@ -112,7 +111,6 @@ export async function cancelAppointment(opts: { token?: string; id?: string; by:
       return fail(422, `Solo puedes cancelar hasta ${RULES.cancelLimitMin / 60} horas antes. Escríbenos por WhatsApp.`);
     a.status = "canceled";
     db.reminders.filter((r) => r.appointmentId === a.id && r.status === "pending").forEach((r) => (r.status = "skipped"));
-    db.reminders.push({ id: randomUUID(), appointmentId: a.id, kind: "barber_cancel", sendAt: Date.now(), status: "pending", attempts: 0 });
     return { ok: true, data: { ...a } };
   });
   return res;
@@ -120,7 +118,6 @@ export async function cancelAppointment(opts: { token?: string; id?: string; by:
 
 export async function afterCancel(appt: Appointment) {
   await deleteCalendarEvent(appt).catch((e) => console.error("[gcal]", e));
-  await processReminders().catch((e) => console.error("[reminders]", e));
 }
 
 export async function setStatus(id: string, status: "completed" | "no_show"): Promise<Result<Appointment>> {
@@ -134,12 +131,13 @@ export async function setStatus(id: string, status: "completed" | "no_show"): Pr
   });
 }
 
-/** Respuesta a los botones del recordatorio de WhatsApp. */
-export async function confirmByClient(id: string): Promise<boolean> {
-  return tx((db) => {
-    const a = db.appointments.find((x) => x.id === id && x.status === "confirmed");
-    if (!a) return false;
+/** El barbero marca que el cliente confirmó (por ejemplo, respondió "Sí" en WhatsApp). */
+export async function markClientConfirmed(id: string): Promise<Result<Appointment>> {
+  return tx<Result<Appointment>>((db) => {
+    const a = db.appointments.find((x) => x.id === id);
+    if (!a) return fail(404, "Cita no encontrada");
+    if (a.status !== "confirmed") return fail(409, "Esta cita ya no está activa");
     a.clientConfirmed = true;
-    return true;
+    return { ok: true, data: { ...a } };
   });
 }

@@ -4,10 +4,11 @@ import { AnimatePresence, motion, useDragControls } from "motion/react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BARBERS, RULES, SERVICES } from "@/lib/config";
+import { BARBERS, BUSINESS, RULES, SERVICES } from "@/lib/config";
 import { formatDateLong, formatDayNumber, formatMonthShort, formatPrice, formatTime, formatWeekdayShort } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { googleCalendarLink } from "@/lib/ics";
+import { bookingNoticeMessage, waLink } from "@/lib/messages";
 import { normalizePhone } from "@/lib/phone";
 import { addDays, dayHours, todayBogota } from "@/lib/rules";
 import { IconArrow, IconBack, IconCalendar, IconCheck, IconClock, IconWhatsApp } from "./Icons";
@@ -139,6 +140,11 @@ export function BookingWizard() {
   /* ---------- confirmación ---------- */
   if (done) {
     const link = googleCalendarLink({ serviceName: done.serviceName, date: done.date, time: done.time, durationMin: done.durationMin });
+    // Mensaje ya escrito para avisar al negocio por WhatsApp (sin API: se abre WhatsApp y solo se pulsa enviar).
+    const notice = waLink(
+      BUSINESS.whatsapp,
+      bookingNoticeMessage({ clientName: name.trim(), serviceName: done.serviceName, date: done.date, time: done.time, manageToken: done.token }, window.location.origin),
+    );
     return (
       <main className="container-narrow safe-top" style={{ paddingBottom: 56, textAlign: "center" }}>
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease }} className="card stack">
@@ -155,14 +161,14 @@ export function BookingWizard() {
             <p style={{ fontWeight: 700 }}>{done.serviceName}</p>
             <p className="gold" style={{ textTransform: "capitalize" }}>{formatDateLong(done.date)} · {formatTime(done.time)}</p>
           </div>
-          {done.consent ? (
-            <p className="banner banner-ok" style={{ textAlign: "left" }}>
-              <IconWhatsApp width={16} height={16} style={{ verticalAlign: "-3px" }} /> Te enviaremos la confirmación y recordatorios por WhatsApp.
-            </p>
-          ) : (
-            <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>Guarda esta página: desde aquí puedes añadirla a tu calendario o cancelarla.</p>
-          )}
-          <a className="btn btn-primary btn-block" href={link} target="_blank" rel="noopener noreferrer">
+          <p className="banner banner-ok" style={{ textAlign: "left" }}>
+            <IconWhatsApp width={16} height={16} style={{ verticalAlign: "-3px" }} />{" "}
+            {done.consent ? "Avísanos por WhatsApp con un toque; te confirmaremos y te recordaremos tu cita por ese mismo chat." : "Avísanos por WhatsApp con un toque para que tu barbero tenga tu cita presente."}
+          </p>
+          <a className="btn btn-primary btn-block" href={notice} target="_blank" rel="noopener noreferrer" onClick={() => haptic("success")}>
+            <IconWhatsApp /> Avisar por WhatsApp
+          </a>
+          <a className="btn btn-ghost btn-block" href={link} target="_blank" rel="noopener noreferrer">
             <IconCalendar /> Añadir a Google Calendar
           </a>
           <a className="btn btn-ghost btn-block" href={`/api/ics/${done.token}`}>Descargar para otro calendario (.ics)</a>

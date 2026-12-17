@@ -87,37 +87,19 @@ create table if not exists public.blocks (
 create index if not exists blocks_barber_idx on public.blocks using gist (barber_id, during);
 
 -- ---------------------------------------------------------------------
--- Cola de recordatorios de WhatsApp
+-- Mensajes de WhatsApp pendientes de enviar (sin API de Meta)
+-- Cada fila es un mensaje que el barbero abre en WhatsApp con un toque (enlace wa.me).
 -- ---------------------------------------------------------------------
 create table if not exists public.reminders (
   id              uuid primary key default gen_random_uuid(),
   appointment_id  uuid not null references public.appointments(id) on delete cascade,
-  kind            text not null
-                  check (kind in ('confirmation','reminder_24h','reminder_2h','barber_new','barber_cancel')),
+  kind            text not null check (kind in ('confirmation','reminder_24h','reminder_2h')),
   send_at         timestamptz not null,
-  status          text not null default 'pending'
-                  check (status in ('pending','sending','sent','failed','skipped')),
-  attempts        int  not null default 0,
-  error           text,
+  status          text not null default 'pending' check (status in ('pending','sent','skipped')),
   sent_at         timestamptz
 );
 create index if not exists reminders_due_idx on public.reminders (status, send_at);
 create index if not exists reminders_appointment_idx on public.reminders (appointment_id);
-
--- ---------------------------------------------------------------------
--- Registro de mensajes enviados (auditoría)
--- ---------------------------------------------------------------------
-create table if not exists public.message_log (
-  id              uuid primary key default gen_random_uuid(),
-  at              timestamptz not null default now(),
-  to_phone        text not null,
-  template        text not null,
-  ok              boolean not null,
-  dry_run         boolean not null default false,
-  error           text,
-  appointment_id  uuid references public.appointments(id) on delete set null
-);
-create index if not exists message_log_at_idx on public.message_log (at desc);
 
 -- ---------------------------------------------------------------------
 -- Seguridad: RLS activado y SIN políticas = el navegador (clave anon) no puede leer ni escribir nada.
@@ -127,7 +109,6 @@ alter table public.barbers      enable row level security;
 alter table public.appointments enable row level security;
 alter table public.blocks       enable row level security;
 alter table public.reminders    enable row level security;
-alter table public.message_log  enable row level security;
 
 -- ---------------------------------------------------------------------
 -- Datos iniciales (opcional): descomenta y reemplaza el hash.

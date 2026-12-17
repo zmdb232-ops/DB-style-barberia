@@ -1,139 +1,83 @@
 import "server-only";
 import { randomUUID } from "crypto";
-import { BARBERS } from "./config";
-import { formatDateLong, formatTime } from "./format";
+import { clientMessage, waLink } from "./messages";
 import { epoch } from "./rules";
 import { read, tx } from "./store";
 import type { Appointment, Reminder, ReminderKind } from "./types";
-import { sendTemplate, TEMPLATES, type TemplateMessage } from "./whatsapp";
 
 const HOUR = 3600e3;
-const CLIENT_KINDS: ReminderKind[] = ["confirmation", "reminder_24h", "reminder_2h"];
 
-/** Recordatorios que corresponden a una cita nueva. */
+/**
+ * Mensajes que el negocio debe enviarle al cliente por WhatsApp. No se envían solos:
+ * aparecen en el panel (pestaña Mensajes) cuando les toca, y el barbero los abre en WhatsApp con un toque.
+ * Solo se crean si el cliente aceptó recibir mensajes.
+ */
 export function scheduleReminders(a: Appointment, now = Date.now()): Reminder[] {
+  if (!a.consent) return [];
   const start = epoch(a.date, a.time);
-  const mk = (kind: ReminderKind, sendAt: number): Reminder => ({
-    id: randomUUID(),
-    appointmentId: a.id,
-    kind,
-    sendAt,
-    status: "pending",
-    attempts: 0,
-  });
-  const out = [mk("confirmation", now), mk("barber_new", now)];
+  const mk = (kind: ReminderKind, sendAt: number): Reminder => ({ id: randomUUID(), appointmentId: a.id, kind, sendAt, status: "pending" });
+  const out = [mk("confirmation", now)];
   if (start - 24 * HOUR > now) out.push(mk("reminder_24h", start - 24 * HOUR));
   if (start - 2 * HOUR > now) out.push(mk("reminder_2h", start - 2 * HOUR));
   return out;
 }
 
-function messageFor(kind: ReminderKind, a: Appointment, barberPhone?: string): { to: string; tpl: TemplateMessage } | null {
-  const first = a.clientName.split(" ")[0];
-  const day = formatDateLong(a.date);
-  const time = formatTime(a.time);
-  const barber = BARBERS.find((b) => b.id === a.barberId)?.name ?? "tu barbero";
-
-  if (CLIENT_KINDS.includes(kind) && !a.consent) return null;
-
-  switch (kind) {
-    case "confirmation":
-      return { to: a.phone, tpl: { name: TEMPLATES.confirmation, params: [first, a.serviceName, day, time, barber] } };
-    case "reminder_24h":
-      return {
-        to: a.phone,
-        tpl: {
-          name: TEMPLATES.reminder24h,
-          params: [first, a.serviceName, day, time, barber],
-          buttonPayloads: [`CONFIRM:${a.id}`, `CANCEL:${a.id}`],
-        },
-      };
-    case "reminder_2h":
-      return { to: a.phone, tpl: { name: TEMPLATES.reminder2h, params: [first, a.serviceName, time] } };
-    case "barber_new":
-    case "barber_cancel":
-      if (!barberPhone) return null;
-      return {
-        to: barberPhone,
-        tpl: {
-          name: kind === "barber_new" ? TEMPLATES.barberNew : TEMPLATES.barberCancel,
-          params: [a.clientName, a.serviceName, day, time],
-        },
-      };
-  }
+export interface ReminderItem {
+  id: string;
+  kind: ReminderKind;
+  sendAt: number;
+  status: Reminder["status"];
+  due: boolean;
+  clientName: string;
+  serviceName: string;
+  date: string;
+  time: string;
+  text: string;
+  link: string;
 }
 
 /**
- * Envía los recordatorios vencidos. Se llama desde el cron (/api/cron/reminders),
- * desde el botón del panel y justo después de reservar/cancelar.
- * Cada recordatorio se "reclama" dentro de una transacción antes de enviarse,
- * así dos ejecuciones simultáneas no duplican mensajes.
+ * Pendientes (vencidos primero) y los últimos enviados, con el texto y el enlace a WhatsApp ya generados.
+ * `barberId` limita el resultado al barbero que inició sesión.
  */
-export async function processReminders(): Promise<{ sent: number; failed: number; skipped: number }> {
+export async function listReminders(origin: string, barberId?: string): Promise<ReminderItem[]> {
   const now = Date.now();
-  const claimed = await tx((db) => {
-    const due = db.reminders.filter((r) => r.status === "pending" && r.sendAt <= now).slice(0, 50);
-    due.forEach((r) => (r.status = "sending"));
-    return due.map((r) => ({ ...r }));
-  });
-
-  let sent = 0;
-  let failed = 0;
-  let skipped = 0;
-
-  for (const r of claimed) {
-    const ctx = await read((db) => ({
-      appt: db.appointments.find((a) => a.id === r.appointmentId),
-      barberPhone: db.barbers.find((b) => b.id === db.appointments.find((a) => a.id === r.appointmentId)?.barberId)?.phone,
-    }));
-    const { appt } = ctx;
-
-    const stale = appt && CLIENT_KINDS.includes(r.kind) && r.kind !== "confirmation" && epoch(appt.date, appt.time) < now;
-    const notApplicable =
-      !appt ||
-      stale ||
-      (CLIENT_KINDS.includes(r.kind) && appt.status !== "confirmed") ||
-      (r.kind === "barber_new" && appt.status === "canceled");
-    const msg = !notApplicable && appt ? messageFor(r.kind, appt, ctx.barberPhone) : null;
-
-    if (!msg || !appt) {
-      skipped++;
-      await tx((db) => {
-        const x = db.reminders.find((q) => q.id === r.id);
-        if (x) x.status = "skipped";
+  return read((db) => {
+    const items: ReminderItem[] = [];
+    for (const r of db.reminders) {
+      const a = db.appointments.find((x) => x.id === r.appointmentId);
+      if (!a || (barberId && a.barberId !== barberId)) continue;
+      if (r.status === "skipped") continue;
+      // Pendientes de citas ya canceladas/terminadas o pasadas no tienen sentido.
+      if (r.status === "pending" && (a.status !== "confirmed" || epoch(a.date, a.time) < now)) continue;
+      const text = clientMessage(r.kind, a, origin);
+      items.push({
+        id: r.id,
+        kind: r.kind,
+        sendAt: r.sendAt,
+        status: r.status,
+        due: r.sendAt <= now,
+        clientName: a.clientName,
+        serviceName: a.serviceName,
+        date: a.date,
+        time: a.time,
+        text,
+        link: waLink(a.phone, text),
       });
-      continue;
     }
+    const pending = items.filter((i) => i.status === "pending").sort((x, y) => x.sendAt - y.sendAt);
+    const sent = items.filter((i) => i.status === "sent").sort((x, y) => y.sendAt - x.sendAt).slice(0, 10);
+    return [...pending, ...sent];
+  });
+}
 
-    const res = await sendTemplate(msg.to, msg.tpl);
-    res.ok ? sent++ : failed++;
-    await tx((db) => {
-      const x = db.reminders.find((q) => q.id === r.id);
-      if (x) {
-        x.attempts += 1;
-        if (res.ok) {
-          x.status = "sent";
-          x.sentAt = Date.now();
-        } else if (x.attempts < 3) {
-          x.status = "pending";
-          x.sendAt = Date.now() + x.attempts * 5 * 60e3; // reintento con espera creciente
-          x.error = res.error;
-        } else {
-          x.status = "failed";
-          x.error = res.error;
-        }
-      }
-      db.messageLog.push({
-        id: randomUUID(),
-        at: Date.now(),
-        to: msg.to,
-        template: msg.tpl.name,
-        ok: res.ok,
-        dryRun: res.dryRun,
-        error: res.error,
-        appointmentId: appt.id,
-      });
-      db.messageLog = db.messageLog.slice(-500);
-    });
-  }
-  return { sent, failed, skipped };
+export async function markReminder(id: string, status: "sent" | "skipped", barberId?: string): Promise<boolean> {
+  return tx((db) => {
+    const r = db.reminders.find((x) => x.id === id);
+    const a = r && db.appointments.find((x) => x.id === r.appointmentId);
+    if (!r || !a || (barberId && a.barberId !== barberId)) return false;
+    r.status = status;
+    if (status === "sent") r.sentAt = Date.now();
+    return true;
+  });
 }
