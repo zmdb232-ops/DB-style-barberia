@@ -1,0 +1,14 @@
+FOTOS DE DBSTYLE
+================
+Pon aquí tus fotos con estos nombres exactos (JPG, idealmente 1200 px de ancho o más):
+
+  barbero-david.jpg     retrato de David (formato vertical o cuadrado)
+  galeria-1.jpg
+  galeria-2.jpg
+  galeria-3.jpg
+  galeria-4.jpg
+  galeria-5.jpg
+  galeria-6.jpg         cortes terminados, el local, barba, degradados…
+
+Mientras un archivo no exista, la web muestra un marcador dorado con tijeras.
+Para añadir más fotos o más barberos, edita GALLERY y BARBERS en src/lib/config.ts.
