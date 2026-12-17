@@ -80,11 +80,13 @@ create trigger trg_appointments_occupied
 create table if not exists public.blocks (
   id          uuid primary key default gen_random_uuid(),
   barber_id   text not null references public.barbers(id),
-  during      tstzrange not null check (not isempty(during)),
+  date        date not null,                      -- día (hora Colombia)
+  from_time   time not null,
+  to_time     time not null check (to_time > from_time),
   reason      text,
   created_at  timestamptz not null default now()
 );
-create index if not exists blocks_barber_idx on public.blocks using gist (barber_id, during);
+create index if not exists blocks_barber_date_idx on public.blocks (barber_id, date);
 
 -- ---------------------------------------------------------------------
 -- Mensajes de WhatsApp pendientes de enviar (sin API de Meta)

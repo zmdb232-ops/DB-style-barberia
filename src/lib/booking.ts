@@ -5,7 +5,7 @@ import { createCalendarEvent, deleteCalendarEvent } from "./gcal";
 import { normalizePhone } from "./phone";
 import { scheduleReminders } from "./reminders";
 import { appointmentInterval, computeSlots, epoch, getService, isValidDate, isValidTime, type Interval } from "./rules";
-import { read, tx } from "./store";
+import { isConflict, read, tx } from "./store";
 import type { Appointment, DB, Reminder } from "./types";
 
 export type Result<T> = { ok: true; data: T } | { ok: false; status: number; error: string };
@@ -86,6 +86,10 @@ export async function createAppointment(input: BookingInput): Promise<Result<App
     db.appointments.push(appt);
     db.reminders.push(...reminders);
     return { ok: true, data: { appt, reminders } };
+  }).catch((e): Result<never> => {
+    // Otra petición (otro servidor) tomó el turno entre la lectura y la escritura: lo bloquea la base de datos.
+    if (isConflict(e)) return fail(409, "Ese horario ya no está disponible. Elige otro.");
+    throw e;
   });
 
   if (!result.ok) return result;

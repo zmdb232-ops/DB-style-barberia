@@ -24,6 +24,7 @@ Cambia las contraseñas de ejemplo (`admin123`, `david123`) antes de publicar.
 | `SESSION_SECRET` | Firma de la cookie de sesión (32+ caracteres aleatorios; obligatorio en producción) |
 | `APP_URL` | URL pública, usada en enlaces de mensajes y en el OAuth de Google |
 | `NEXT_PUBLIC_BUSINESS_WHATSAPP` | Número del negocio, formato `573001234567` |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Base de datos. Obligatorias en producción; sin ellas, en local se usa `data/db.json` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Opcionales: sincronización con Google Calendar |
 | `DB_FILE` | Opcional: ruta del archivo de datos local |
 
@@ -39,11 +40,11 @@ Cambia las contraseñas de ejemplo (`admin123`, `david123`) antes de publicar.
 | `src/lib/messages.ts` | Textos de WhatsApp y generación de enlaces `wa.me`. |
 | `src/lib/reminders.ts` | Mensajes pendientes por enviar (confirmación, 24 h, 2 h). |
 | `src/lib/gcal.ts`, `ics.ts` | Google Calendar (OAuth por barbero) y `.ics` / enlace para el cliente. |
-| `src/lib/store.ts` | Almacenamiento (JSON local). Cambiar por Supabase en producción. |
+| `src/lib/store.ts` | Almacenamiento: Supabase en producción, archivo JSON en desarrollo. |
 | `src/app/globals.css` | Sistema de diseño: tokens, botones, skeletons, formularios, móvil. |
 | `src/components/` | Landing, asistente de reserva, login, panel admin, hojas inferiores, skeletons. |
 | `public/images/` | Tus fotos (ver `LEEME.txt`). |
-| `docs/` | `whatsapp.md` (flujo de mensajes) y `movil.md` (experiencia móvil y PWA). |
+| `docs/` | `vercel.md` (despliegue), `whatsapp.md` (mensajes) y `movil.md` (móvil y PWA). |
 | `supabase/schema.sql` | Esquema de base de datos para Supabase. |
 
 ## Reglas de negocio (`config.ts`)
@@ -86,11 +87,9 @@ la persona solo pulsa **Enviar**. Detalles en [docs/whatsapp.md](docs/whatsapp.m
 
 ## Producción (Vercel + Supabase)
 
-El disco de Vercel es de solo lectura, así que antes de publicar hay que reemplazar `src/lib/store.ts` por una
-implementación sobre Supabase con la misma interfaz (`tx` / `read`). El esquema, con una restricción que impide
-solapamientos a nivel de base de datos, está en [supabase/schema.sql](supabase/schema.sql).
-Define las variables de entorno en el panel de Vercel y cifra `calendar_refresh_token`.
-No hace falta ningún cron: los mensajes los envía una persona desde el panel.
+Pasos completos en [docs/vercel.md](docs/vercel.md). Resumen: crea el proyecto en Supabase, ejecuta `supabase/schema.sql`,
+importa el repo en Vercel (`vercel.json` ya está) y define las variables de entorno.
+No hace falta cron: los mensajes los envía una persona desde el panel.
 
 ## Seguridad
 
@@ -101,5 +100,4 @@ No hace falta ningún cron: los mensajes los envía una persona desde el panel.
 ## Pendiente
 
 - Fotos reales en `public/images`, dirección exacta y número de WhatsApp del negocio.
-- Conectar la app a Supabase (`store.ts`).
 - Más de un barbero: añadir a `BARBERS` y a la tabla `barbers`; el asistente y el panel ya lo soportan.
