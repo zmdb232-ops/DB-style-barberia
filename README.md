@@ -15,20 +15,16 @@ npm run dev
 ```
 
 Abre http://localhost:3000. Las variables de `.env.local` están explicadas en `.env.example`.
-Cambia las contraseñas de ejemplo (`admin123`, `david123`) antes de publicar.
+Los usuarios del panel no van en variables de entorno: se crean en Supabase con `supabase/crear-usuarios.sql`. Sin Supabase la reserva funciona en local, pero no el panel.
 
 | Variable | Para qué sirve |
 |---|---|
-| `ADMIN_USER`, `ADMIN_PASSWORD` | Acceso del administrador al panel |
-| `BARBER_USER`, `BARBER_PASSWORD` | Barbero inicial (se guarda hasheado en el primer arranque) |
 | `SESSION_SECRET` | Firma de la cookie de sesión (32+ caracteres aleatorios; obligatorio en producción) |
 | `APP_URL` | URL pública, usada en enlaces de mensajes y en el OAuth de Google |
 | `NEXT_PUBLIC_BUSINESS_WHATSAPP` | Número del negocio, formato `573001234567` |
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Base de datos. Obligatorias en producción; sin ellas, en local se usa `data/db.json` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Opcionales: sincronización con Google Calendar |
 | `DB_FILE` | Opcional: ruta del archivo de datos local |
-
-> Si cambias `BARBER_PASSWORD` después del primer arranque, borra `data/db.json` y reinicia (se vuelve a crear el barbero).
 
 ## Estructura
 
@@ -93,7 +89,7 @@ No hace falta cron: los mensajes los envía una persona desde el panel.
 
 ## Seguridad
 
-- Contraseñas con scrypt; sesión en cookie `httpOnly` firmada (HMAC); límite de 5 intentos por 15 min en el login.
+- Usuarios solo en Supabase, contraseñas con bcrypt; sesión en cookie `httpOnly` firmada (HMAC); límite de 5 intentos por 15 min en el login.
 - El enlace de cada cita lleva un token secreto de 192 bits; no hay cuentas de cliente.
 - `.env.local` y `data/` están en `.gitignore`; no los subas.
 

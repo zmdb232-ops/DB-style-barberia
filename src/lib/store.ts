@@ -1,7 +1,6 @@
 import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
-import { hashPassword } from "./auth";
 import { epoch } from "./rules";
 import type { Appointment, Barber, Block, DB, Reminder } from "./types";
 
@@ -32,7 +31,8 @@ type Table = (typeof TABLES)[number];
 /** ponytail: carga los últimos 120 días + todo lo futuro en cada petición. Con mucho volumen, pasar a consultas puntuales. */
 const WINDOW_DAYS = 120;
 
-const sbUrl = () => process.env.SUPABASE_URL?.replace(/\/$/, "");
+// Acepta la URL del proyecto aunque la peguen con "/rest/v1/" al final.
+const sbUrl = () => process.env.SUPABASE_URL?.replace(/\/(rest\/v1\/?)?$/, "");
 const sbKey = () => process.env.SUPABASE_SERVICE_ROLE_KEY;
 const useSupabase = () => Boolean(sbUrl() && sbKey());
 
@@ -40,7 +40,13 @@ async function rest(pathAndQuery: string, init: RequestInit & { headers?: Record
   const res = await fetch(`${sbUrl()}/rest/v1/${pathAndQuery}`, {
     ...init,
     cache: "no-store",
-    headers: { apikey: sbKey()!, Authorization: `Bearer ${sbKey()}`, "Content-Type": "application/json", ...init.headers },
+    // Las claves nuevas (sb_secret_...) no son JWT: van solo en `apikey`. La service_role antigua (eyJ...) también en Authorization.
+    headers: {
+      apikey: sbKey()!,
+      ...(sbKey()!.startsWith("eyJ") ? { Authorization: `Bearer ${sbKey()}` } : {}),
+      "Content-Type": "application/json",
+      ...init.headers,
+    },
   });
   if (!res.ok) {
     const e = (await res.json().catch(() => ({}))) as { code?: string; message?: string };
@@ -68,16 +74,12 @@ const codec = {
   barbers: {
     to: (b: Barber): Row => ({
       id: b.id,
-      username: b.username,
-      password_hash: b.passwordHash,
       phone: b.phone ?? null,
       calendar_refresh_token: b.calendar?.refreshToken ?? null,
       calendar_connected_at: iso(b.calendar?.connectedAt),
     }),
     from: (r: Row): Barber => ({
       id: r.id as string,
-      username: r.username as string,
-      passwordHash: r.password_hash as string,
       phone: (r.phone as string) ?? undefined,
       calendar: r.calendar_refresh_token
         ? { refreshToken: r.calendar_refresh_token as string, connectedAt: ms(r.calendar_connected_at) ?? 0 }
@@ -171,14 +173,6 @@ async function loadSupabase(): Promise<{ db: DB; snap: Snap }> {
   const snap = {} as Snap;
   for (const t of TABLES) snap[t] = new Map((db[t] as { id: string }[]).map((x) => [x.id, JSON.stringify(codecOf(t).to(x as never))]));
 
-  // Barbero inicial (primer arranque): se crea desde las variables de entorno.
-  if (!db.barbers.some((b) => b.id === "david")) {
-    db.barbers.push({
-      id: "david",
-      username: (process.env.BARBER_USER ?? "david").toLowerCase(),
-      passwordHash: process.env.BARBER_PASSWORD ? hashPassword(process.env.BARBER_PASSWORD) : "",
-    });
-  }
   return { db, snap };
 }
 
@@ -205,13 +199,7 @@ async function loadFile(): Promise<{ db: DB; snap: Snap }> {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     const db: DB = {
-      barbers: [
-        {
-          id: "david",
-          username: (process.env.BARBER_USER ?? "david").toLowerCase(),
-          passwordHash: process.env.BARBER_PASSWORD ? hashPassword(process.env.BARBER_PASSWORD) : "",
-        },
-      ],
+      barbers: [{ id: "david" }],
       appointments: [],
       blocks: [],
       reminders: [],
@@ -259,3 +247,25 @@ export function read<T>(fn: (db: DB) => T | Promise<T>): Promise<T> {
   chain = run.catch(() => undefined);
   return run;
 }
+
+// ---------------------------------------------------------------- Usuarios
+
+export interface LoginUser {
+  role: "admin" | "barber";
+  barber_id: string | null;
+  username: string;
+}
+
+/**
+ * Los usuarios viven SOLO en Supabase (tabla `app_users`, se crean desde el SQL Editor).
+ * La contraseña se compara dentro de la base (bcrypt, función `login_user`): la app no guarda ni ve hashes.
+ */
+export async function loginUser(username: string, password: string): Promise<LoginUser | null> {
+  const rows = (await rest("rpc/login_user", {
+    method: "POST",
+    body: JSON.stringify({ p_username: username, p_password: password }),
+  })) as LoginUser[];
+  return rows[0] ?? null;
+}
+
+export const loginAvailable = useSupabase;

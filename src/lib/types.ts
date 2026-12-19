@@ -23,8 +23,6 @@ export interface Appointment {
 
 export interface Barber {
   id: string;
-  username: string;
-  passwordHash: string;
   phone?: string;
   calendar?: { refreshToken: string; connectedAt: number };
 }

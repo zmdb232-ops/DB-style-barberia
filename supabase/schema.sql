@@ -5,21 +5,48 @@
 -- en un proyecto vacío basta con ejecutarlo una vez.
 -- =====================================================================
 
-create extension if not exists btree_gist;   -- necesario para la restricción anti-solapamiento
+create extension if not exists btree_gist;                        -- restricción anti-solapamiento
+create extension if not exists pgcrypto with schema extensions;   -- contraseñas con bcrypt
 
 -- ---------------------------------------------------------------------
--- Barberos (credenciales y conexión con Google Calendar)
+-- Barberos (perfil y conexión con Google Calendar; SIN credenciales)
 -- Los datos públicos (nombre, foto, servicios, precios) viven en src/lib/config.ts.
 -- ---------------------------------------------------------------------
 create table if not exists public.barbers (
   id                      text primary key,                 -- ej. 'david' (debe coincidir con BARBERS en config.ts)
-  username                text not null unique,
-  password_hash           text not null default '',         -- scrypt "salt:hash" generado por la app
-  phone                   text check (phone is null or phone ~ '^57\d{10}$'),   -- 573001234567
+  phone                   text check (phone is null or phone ~ '^57\d{10}$'),
   calendar_refresh_token  text,                             -- token OAuth de Google; cifrar (Vault) en producción
   calendar_connected_at   timestamptz,
   created_at              timestamptz not null default now()
 );
+-- Instalaciones anteriores: las credenciales ya no viven aquí.
+alter table public.barbers drop column if exists username, drop column if exists password_hash;
+
+-- ---------------------------------------------------------------------
+-- Usuarios del panel. Se crean SOLO desde el SQL Editor (ver crear-usuarios.sql).
+-- ---------------------------------------------------------------------
+create table if not exists public.app_users (
+  id             uuid primary key default gen_random_uuid(),
+  username       text not null unique check (username = lower(username)),
+  password_hash  text not null,                             -- bcrypt, nunca la contraseña
+  role           text not null check (role in ('admin','barber')),
+  barber_id      text references public.barbers(id),
+  created_at     timestamptz not null default now(),
+  check (role <> 'barber' or barber_id is not null)
+);
+
+-- La app pregunta a la base si usuario+contraseña son correctos; nunca lee los hashes.
+create or replace function public.login_user(p_username text, p_password text)
+returns table (role text, barber_id text, username text)
+language sql
+stable
+set search_path = ''
+as $$
+  select u.role, u.barber_id, u.username
+  from public.app_users u
+  where u.username = lower(p_username)
+    and u.password_hash = extensions.crypt(p_password, u.password_hash);
+$$;
 
 -- ---------------------------------------------------------------------
 -- Citas
@@ -108,15 +135,16 @@ create index if not exists reminders_appointment_idx on public.reminders (appoin
 -- Solo el servidor de la app, usando la SERVICE ROLE KEY (nunca expuesta al cliente), accede a los datos.
 -- ---------------------------------------------------------------------
 alter table public.barbers      enable row level security;
+alter table public.app_users    enable row level security;
 alter table public.appointments enable row level security;
 alter table public.blocks       enable row level security;
 alter table public.reminders    enable row level security;
 
--- ---------------------------------------------------------------------
--- Datos iniciales (opcional): descomenta y reemplaza el hash.
--- Genera el hash con:
---   node -e "const c=require('crypto');const s=c.randomBytes(16).toString('hex');console.log(s+':'+c.scryptSync(process.argv[1],s,64).toString('hex'))" "TuClaveLarga"
--- ---------------------------------------------------------------------
--- insert into public.barbers (id, username, password_hash, phone)
--- values ('david', 'david', '<salt:hash>', '573001234567')
--- on conflict (id) do nothing;
+-- Permisos para el servidor: Supabase ya no expone las tablas nuevas a la API sin un GRANT explícito.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on public.barbers, public.appointments, public.blocks, public.reminders to service_role;
+grant select on public.app_users to service_role;
+
+-- Solo el servidor puede llamar al login (por defecto Postgres deja ejecutarlo a cualquiera).
+revoke execute on function public.login_user(text, text) from public, anon, authenticated;
+grant execute on function public.login_user(text, text) to service_role;
