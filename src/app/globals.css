@@ -394,3 +394,13 @@ details > summary { cursor: pointer; font-family: var(--font-serif); font-size: 
 /* La barra inferior admite 4 o 6 secciones */
 .tabbar { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
 .tabbar button { font-size: 0.625rem; }
+
+/* Vista previa de la portada. En móvil queda fija arriba mientras editas; en escritorio, al lado. */
+.editor-grid { display: flex; flex-direction: column-reverse; gap: var(--s-4); }
+.preview { display: grid; gap: var(--s-2); justify-items: center; position: sticky; top: 0; z-index: 30; background: var(--ink); padding-bottom: var(--s-2); }
+.preview iframe { width: min(100%, 390px); height: 42dvh; border: 1px solid var(--gold-deep); border-radius: var(--r-lg); background: var(--ink); }
+@media (min-width: 64rem) {
+  .editor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 390px; align-items: start; }
+  .preview { top: var(--s-4); }
+  .preview iframe { height: 80dvh; }
+}

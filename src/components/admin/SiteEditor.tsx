@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, sendJson } from "@/lib/client-api";
 import type { DayHours, Service } from "@/lib/config";
 import { formatDateLong } from "@/lib/format";
@@ -15,6 +15,20 @@ export function SiteEditor() {
   const [site, setSite] = useState<Site | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [newDate, setNewDate] = useState("");
+  const [preview, setPreview] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+
+  // Envía el borrador a la vista previa en cada cambio, y cuando ella avisa que ya cargó.
+  useEffect(() => {
+    if (!preview || !site) return;
+    const send = () => frame.current?.contentWindow?.postMessage({ type: "preview-site", site }, location.origin);
+    const onReady = (e: MessageEvent) => {
+      if (e.origin === location.origin && e.data?.type === "preview-ready") send();
+    };
+    window.addEventListener("message", onReady);
+    send();
+    return () => window.removeEventListener("message", onReady);
+  }, [preview, site]);
 
   useEffect(() => {
     void api<{ site: Site }>("/api/admin/site").then((r) => (r.ok ? setSite(r.data.site) : setMsg({ ok: false, text: r.data.error ?? "No se pudo cargar" })));
@@ -28,7 +42,7 @@ export function SiteEditor() {
     setMsg(null);
     const r = await sendJson<{ site: Site }>("/api/admin/site", "PUT", patch);
     haptic(r.ok ? "success" : "error");
-    if (r.ok) setSite(r.data.site);
+    if (r.ok) setSite((now) => now && { ...now, ...Object.fromEntries(Object.keys(patch).map((k) => [k, r.data.site[k as keyof Site]])) });
     setMsg(r.ok ? { ok: true, text: "Guardado. Ya se ve en la web." } : { ok: false, text: r.data.error ?? "No se pudo guardar" });
   }
 
@@ -37,7 +51,11 @@ export function SiteEditor() {
   const saveButton = (patch: Partial<Site>) => <button type="button" className="btn btn-primary btn-sm" onClick={() => save(patch)}>Guardar sección</button>;
 
   return (
+    <div className={preview ? "editor-grid" : undefined}>
     <div className="stack">
+      <button type="button" className="btn btn-ghost btn-block" onClick={() => { haptic(); setPreview(!preview); }}>
+        {preview ? "Ocultar vista previa" : "Ver vista previa"}
+      </button>
       {msg && <p className={`banner ${msg.ok ? "banner-ok" : ""}`} role="status">{msg.text}</p>}
 
       <details className="card" open>
@@ -138,6 +156,13 @@ export function SiteEditor() {
           {saveButton({ hours: site.hours, closedDates: site.closedDates })}
         </div>
       </details>
+    </div>
+      {preview && (
+        <div className="preview">
+          <p className="muted" style={{ fontSize: "var(--fs-xs)" }}>Así se verá la portada. Incluye lo que aún no has guardado.</p>
+          <iframe ref={frame} src="/vista-previa" title="Vista previa de la página de inicio" />
+        </div>
+      )}
     </div>
   );
 }
