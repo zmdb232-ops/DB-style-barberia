@@ -1,4 +1,5 @@
-import { RULES, SERVICES, TZ_OFFSET, type DayHours } from "./config";
+import { RULES, TZ_OFFSET, type DayHours, type Service } from "./config";
+import type { Site } from "./site";
 
 export interface Interval {
   from: number; // minutos desde 00:00
@@ -33,12 +34,12 @@ export const addDays = (date: string, n: number) =>
 
 export const weekday = (date: string) => new Date(Date.parse(`${date}T12:00:00${TZ_OFFSET}`) - 5 * 3600e3).getUTCDay();
 
-export const getService = (id: string) => SERVICES.find((s) => s.id === id);
+type Schedule = Pick<Site, "hours" | "closedDates">;
 
 /** Horario de atención de un día, o null si está cerrado. */
-export function dayHours(date: string): DayHours | null {
-  if (RULES.closedDates.includes(date)) return null;
-  return RULES.hours[weekday(date)] ?? null;
+export function dayHours(date: string, schedule: Schedule): DayHours | null {
+  if (schedule.closedDates.includes(date)) return null;
+  return schedule.hours[weekday(date)] ?? null;
 }
 
 /**
@@ -54,9 +55,8 @@ export const appointmentInterval = (time: string, durationMin: number): Interval
  * Horas de inicio disponibles para un servicio en una fecha.
  * `busy` = intervalos ya ocupados (citas con buffer + bloqueos manuales).
  */
-export function computeSlots(date: string, serviceId: string, busy: Interval[], now = Date.now()): string[] {
-  const service = getService(serviceId);
-  const hours = isValidDate(date) ? dayHours(date) : null;
+export function computeSlots(date: string, service: Service | undefined, busy: Interval[], schedule: Schedule, now = Date.now()): string[] {
+  const hours = isValidDate(date) ? dayHours(date, schedule) : null;
   if (!service || !hours) return [];
 
   const open = toMin(hours.open);

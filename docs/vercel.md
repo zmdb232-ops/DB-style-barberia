@@ -40,3 +40,7 @@ En cada petición carga los últimos 120 días y todo lo futuro, y al terminar e
 Viven solo en la tabla `app_users` de Supabase; ni el código ni las variables de entorno tienen usuarios o contraseñas.
 Crear, cambiar clave y borrar: ver `supabase/crear-usuarios.sql`. Borrar un usuario no cierra sesiones ya abiertas
 (duran máx. 12 h); para cerrarlas todas, cambia `SESSION_SECRET`.
+
+## Barberos y contenido desde el panel
+Ejecuta también `supabase/actualizacion-panel.sql` en el SQL Editor (una vez, después de `schema.sql`).
+Añade los datos de barbero, el contenido editable, la función para crear usuarios desde el panel y el almacén de fotos.

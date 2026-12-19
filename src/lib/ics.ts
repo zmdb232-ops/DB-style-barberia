@@ -42,14 +42,14 @@ export function buildIcs(a: Appointment): string {
 }
 
 /** Enlace "Añadir a Google Calendar" para el cliente (no requiere OAuth). */
-export function googleCalendarLink(a: Slot): string {
+export function googleCalendarLink(a: Slot, address = BUSINESS.address): string {
   const { start, end } = range(a);
   const p = new URLSearchParams({
     action: "TEMPLATE",
     text: `${a.serviceName} en ${BUSINESS.name}`,
     dates: `${utc(start)}/${utc(end)}`,
     details: `Tu cita en ${BUSINESS.name}.`,
-    location: BUSINESS.address,
+    location: address,
   });
   return `https://calendar.google.com/calendar/render?${p}`;
 }

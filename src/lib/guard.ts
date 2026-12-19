@@ -21,3 +21,9 @@ export async function readJson<T = Record<string, unknown>>(req: Request): Promi
 }
 
 export const clientIp = (req: Request) => req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+
+export async function requireAdmin() {
+  const auth = await requireSession();
+  if ("response" in auth) return auth;
+  return auth.session.role === "admin" ? auth : { response: err(403, "Solo el administrador puede hacer esto") };
+}

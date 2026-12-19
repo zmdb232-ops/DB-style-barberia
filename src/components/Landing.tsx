@@ -4,7 +4,8 @@ import { AnimatePresence, motion, useMotionValueEvent, useScroll, type Variants 
 import Link from "next/link";
 import { useState } from "react";
 import { haptic } from "@/lib/haptics";
-import { BARBERS, BUSINESS, GALLERY, HOURS_LABEL, SERVICES } from "@/lib/config";
+import { hoursLabel, type Site } from "@/lib/site";
+import type { BarberPublic } from "@/lib/config";
 import { formatPrice } from "@/lib/format";
 import { IconArrow, IconCalendar, IconClock, IconPin, IconScissors, IconShield, IconWhatsApp } from "./Icons";
 import { ImageSlot } from "./ImageSlot";
@@ -15,7 +16,7 @@ const ease = [0.22, 1, 0.36, 1] as const;
 const container: Variants = { hidden: {}, show: { transition: { staggerChildren: 0.1, delayChildren: 0.15 } } };
 const item: Variants = { hidden: { opacity: 0, y: 18 }, show: { opacity: 1, y: 0, transition: { duration: 0.7, ease } } };
 
-export function Landing() {
+export function Landing({ site, barbers }: { site: Site; barbers: BarberPublic[] }) {
   const { scrollY } = useScroll();
   const [showFab, setShowFab] = useState(false);
   useMotionValueEvent(scrollY, "change", (y) => setShowFab(y > window.innerHeight * 0.7));
@@ -50,10 +51,10 @@ export function Landing() {
             DB<span>STYLE</span>
           </motion.h1>
           <motion.p variants={item} className="eyebrow">
-            Barbería · {BUSINESS.city}
+            Barbería · Medellín
           </motion.p>
           <motion.p variants={item} className="display" style={{ fontSize: "var(--fs-lg)", margin: "28px 0 32px", color: "var(--gold-light)", fontWeight: 400, fontStyle: "italic" }}>
-            {BUSINESS.tagline}
+            {site.tagline}
           </motion.p>
           <motion.div variants={item} style={{ display: "grid", gap: 12 }}>
             <Link href="/reservar" className="btn btn-primary btn-block" style={{ justifyContent: "space-between" }}>
@@ -81,7 +82,7 @@ export function Landing() {
             </h2>
           </Reveal>
           <div className="snap-row">
-            {SERVICES.map((s, i) => (
+            {site.services.map((s, i) => (
               <Reveal key={s.id} delay={i * 0.06}>
                 <Link href={`/reservar?servicio=${s.id}`} className="card card-hover" style={{ display: "block", height: "100%" }}>
                   <div className="row-between">
@@ -107,7 +108,7 @@ export function Landing() {
             </h2>
           </Reveal>
           <div className="snap-row snap-photos">
-            {GALLERY.map((src, i) => (
+            {site.gallery.map((src, i) => (
               <Reveal key={src} delay={i * 0.05}>
                 <ImageSlot src={src} alt={`Corte realizado en DBStyle ${i + 1}`} label={`Foto ${i + 1}`} />
               </Reveal>
@@ -121,10 +122,10 @@ export function Landing() {
         <div className="container">
           <Reveal>
             <p className="eyebrow">Equipo</p>
-            <h2 className="display h2" style={{ margin: "8px 0 32px" }}>Tu barbero</h2>
+            <h2 className="display h2" style={{ margin: "8px 0 32px" }}>{barbers.length > 1 ? "Nuestros barberos" : "Tu barbero"}</h2>
           </Reveal>
           <div style={{ display: "grid", gap: 16, gridTemplateColumns: "repeat(auto-fill, minmax(12rem, 14rem))" }}>
-            {BARBERS.map((b) => (
+            {barbers.map((b) => (
               <Reveal key={b.id}>
                 <ImageSlot src={b.photo} alt={`Barbero ${b.name}`} label={b.name} />
                 <p className="display" style={{ fontSize: "var(--fs-lg)", marginTop: 12 }}>{b.name}</p>
@@ -142,7 +143,7 @@ export function Landing() {
             <div className="card" style={{ height: "100%" }}>
               <p className="eyebrow row"><IconClock width={16} height={16} /> Horario</p>
               <div className="stack" style={{ marginTop: 16 }}>
-                {HOURS_LABEL.map((h) => (
+                {hoursLabel(site.hours).map((h) => (
                   <div key={h.days} className="row-between" style={{ fontSize: "var(--fs-sm)" }}>
                     <span>{h.days}</span>
                     <span className="muted">{h.hours}</span>
@@ -154,8 +155,8 @@ export function Landing() {
           <Reveal delay={0.08}>
             <div className="card" style={{ height: "100%" }}>
               <p className="eyebrow row"><IconPin width={16} height={16} /> Ubicación</p>
-              <p style={{ margin: "16px 0" }}>{BUSINESS.address}</p>
-              <a className="btn btn-ghost btn-sm" href={`https://wa.me/${BUSINESS.whatsapp}`} target="_blank" rel="noopener noreferrer">
+              <p style={{ margin: "16px 0" }}>{site.address}</p>
+              <a className="btn btn-ghost btn-sm" href={`https://wa.me/${site.whatsapp}`} target="_blank" rel="noopener noreferrer">
                 <IconWhatsApp width={16} height={16} /> Escríbenos
               </a>
             </div>

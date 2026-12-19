@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "@/components/Logo";
 import { BUSINESS } from "@/lib/config";
+import { getPublic } from "@/lib/site-data";
 
 export const metadata = { title: "Política de privacidad | DBStyle" };
 
@@ -8,7 +9,10 @@ const H = ({ children }: { children: React.ReactNode }) => (
   <h2 className="display" style={{ fontSize: "var(--fs-lg)", marginTop: 32 }}>{children}</h2>
 );
 
-export default function PrivacidadPage() {
+export const dynamic = "force-dynamic";
+
+export default async function PrivacidadPage() {
+  const { site } = await getPublic();
   return (
     <main className="container-narrow safe-top" style={{ paddingBottom: 56 }}>
       <Link href="/"><Logo size="1.25rem" /></Link>
@@ -56,7 +60,7 @@ export default function PrivacidadPage() {
         <p>
           Conservamos los datos mientras sean necesarios para gestionar las citas. Puedes pedir conocer, corregir o eliminar tus datos,
           o retirar tu autorización, escribiéndonos por WhatsApp al{" "}
-          <a className="gold" href={`https://wa.me/${BUSINESS.whatsapp}`}>+{BUSINESS.whatsapp}</a>.
+          <a className="gold" href={`https://wa.me/${site.whatsapp}`}>+{site.whatsapp}</a>.
         </p>
       </div>
     </main>

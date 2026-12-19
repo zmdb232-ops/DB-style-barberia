@@ -1,10 +1,11 @@
 import "server-only";
 import { randomBytes, randomUUID } from "crypto";
-import { BARBERS, RULES } from "./config";
+import { RULES } from "./config";
 import { createCalendarEvent, deleteCalendarEvent } from "./gcal";
 import { normalizePhone } from "./phone";
 import { scheduleReminders } from "./reminders";
-import { appointmentInterval, computeSlots, epoch, getService, isValidDate, isValidTime, type Interval } from "./rules";
+import { appointmentInterval, computeSlots, epoch, isValidDate, isValidTime, type Interval } from "./rules";
+import { siteOf } from "./site-data";
 import { isConflict, read, tx } from "./store";
 import type { Appointment, DB, Reminder } from "./types";
 
@@ -27,8 +28,14 @@ const toMinSafe = (hhmm: string) => {
   return h * 60 + m;
 };
 
+/** Horarios libres, o null si el servicio o el barbero no existen. */
 export const slotsFor = (date: string, serviceId: string, barberId: string) =>
-  read((db) => computeSlots(date, serviceId, busyFor(db, barberId, date)));
+  read((db) => {
+    const site = siteOf(db);
+    const service = site.services.find((s) => s.id === serviceId);
+    if (!service || !db.barbers.some((b) => b.id === barberId && b.active)) return null;
+    return computeSlots(date, service, busyFor(db, barberId, date), site);
+  });
 
 export interface BookingInput {
   serviceId: unknown;
@@ -41,10 +48,6 @@ export interface BookingInput {
 }
 
 export async function createAppointment(input: BookingInput): Promise<Result<Appointment>> {
-  const service = typeof input.serviceId === "string" ? getService(input.serviceId) : undefined;
-  if (!service) return fail(400, "Servicio inválido");
-  const barber = BARBERS.find((b) => b.id === input.barberId);
-  if (!barber) return fail(400, "Barbero inválido");
   if (!isValidDate(input.date) || !isValidTime(input.time)) return fail(400, "Fecha u hora inválida");
 
   const name = typeof input.name === "string" ? input.name.trim().replace(/\s+/g, " ") : "";
@@ -56,8 +59,14 @@ export async function createAppointment(input: BookingInput): Promise<Result<App
   const time = input.time;
 
   const result = await tx<Result<{ appt: Appointment; reminders: Reminder[] }>>((db) => {
+    const site = siteOf(db);
+    const service = site.services.find((s) => s.id === input.serviceId);
+    if (!service) return fail(400, "Ese servicio ya no está disponible");
+    const barber = db.barbers.find((b) => b.id === input.barberId && b.active);
+    if (!barber) return fail(400, "Ese barbero no está disponible");
+
     // Regla: el turno debe seguir libre según la parrilla (re-validado en el servidor).
-    const free = computeSlots(date, service.id, busyFor(db, barber.id, date));
+    const free = computeSlots(date, service, busyFor(db, barber.id, date), site);
     if (!free.includes(time)) return fail(409, "Ese horario ya no está disponible. Elige otro.");
 
     // Regla: máximo de citas futuras activas por teléfono.

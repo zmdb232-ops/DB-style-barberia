@@ -2,7 +2,7 @@ import "server-only";
 import { promises as fs } from "fs";
 import path from "path";
 import { epoch } from "./rules";
-import type { Appointment, Barber, Block, DB, Reminder } from "./types";
+import type { Appointment, Barber, Block, DB, Reminder, Setting } from "./types";
 
 /**
  * Almacenamiento con dos motores, misma interfaz (`tx` / `read`):
@@ -25,7 +25,7 @@ export const isConflict = (e: unknown) => e instanceof StoreError && (e.code ===
 
 type Row = Record<string, unknown>;
 type Snap = Record<string, Map<string, string>>;
-const TABLES = ["barbers", "appointments", "blocks", "reminders"] as const;
+const TABLES = ["site_settings", "barbers", "appointments", "blocks", "reminders"] as const;
 type Table = (typeof TABLES)[number];
 
 /** ponytail: carga los últimos 120 días + todo lo futuro en cada petición. Con mucho volumen, pasar a consultas puntuales. */
@@ -71,15 +71,27 @@ const ms = (v: unknown) => (v ? Date.parse(String(v)) : undefined);
 
 /** Fila de base de datos <-> objeto de la app. `to` debe ser determinista (se compara para detectar cambios). */
 const codec = {
+  site_settings: {
+    to: (x: Setting): Row => ({ id: x.id, data: x.data }),
+    from: (r: Row): Setting => ({ id: r.id as string, data: (r.data ?? {}) as Setting["data"] }),
+  },
   barbers: {
     to: (b: Barber): Row => ({
       id: b.id,
+      name: b.name,
+      title: b.title,
+      photo_url: b.photo ?? null,
+      active: b.active,
       phone: b.phone ?? null,
       calendar_refresh_token: b.calendar?.refreshToken ?? null,
       calendar_connected_at: iso(b.calendar?.connectedAt),
     }),
     from: (r: Row): Barber => ({
       id: r.id as string,
+      name: (r.name as string) ?? "",
+      title: (r.title as string) ?? "Barbero",
+      photo: (r.photo_url as string) ?? undefined,
+      active: r.active !== false,
       phone: (r.phone as string) ?? undefined,
       calendar: r.calendar_refresh_token
         ? { refreshToken: r.calendar_refresh_token as string, connectedAt: ms(r.calendar_connected_at) ?? 0 }
@@ -153,17 +165,20 @@ const codec = {
 // Los tipos de codec son distintos por tabla; este acceso genérico lo resume.
 type AnyCodec = { to: (x: never) => Row; from: (r: Row) => unknown };
 const codecOf = (t: Table) => codec[t] as unknown as AnyCodec;
+const rowsOf = (db: DB, t: Table) => (t === "site_settings" ? db.settings : db[t]) as { id: string }[];
 
 async function loadSupabase(): Promise<{ db: DB; snap: Snap }> {
   const since = new Date(Date.now() - WINDOW_DAYS * 864e5).toISOString();
   const q = (col: string, v: string) => `&${col}=gte.${encodeURIComponent(v)}`;
-  const [barbers, appointments, blocks, reminders] = await Promise.all([
+  const [settings, barbers, appointments, blocks, reminders] = await Promise.all([
+    fetchAll("site_settings").catch(() => [] as Row[]), // antes de ejecutar actualizacion-panel.sql aún no existe
     fetchAll("barbers"),
     fetchAll("appointments", q("starts_at", since)),
     fetchAll("blocks", q("date", since.slice(0, 10))),
     fetchAll("reminders", q("send_at", since)),
   ]);
   const db: DB = {
+    settings: settings.map(codec.site_settings.from),
     barbers: barbers.map(codec.barbers.from),
     appointments: appointments.map(codec.appointments.from),
     blocks: blocks.map(codec.blocks.from),
@@ -171,7 +186,7 @@ async function loadSupabase(): Promise<{ db: DB; snap: Snap }> {
   };
   // Se normaliza (fila -> objeto -> fila) para comparar manzanas con manzanas al guardar.
   const snap = {} as Snap;
-  for (const t of TABLES) snap[t] = new Map((db[t] as { id: string }[]).map((x) => [x.id, JSON.stringify(codecOf(t).to(x as never))]));
+  for (const t of TABLES) snap[t] = new Map(rowsOf(db, t).map((x) => [x.id, JSON.stringify(codecOf(t).to(x as never))]));
 
   return { db, snap };
 }
@@ -179,12 +194,12 @@ async function loadSupabase(): Promise<{ db: DB; snap: Snap }> {
 /** Escribe solo las filas que cambiaron (upsert) y borra las que ya no están. Orden respeta las claves foráneas. */
 async function saveSupabase(db: DB, snap: Snap) {
   for (const t of TABLES) {
-    const changed = (db[t] as { id: string }[]).map((x) => codecOf(t).to(x as never)).filter((r) => snap[t].get(r.id as string) !== JSON.stringify(r));
+    const changed = rowsOf(db, t).map((x) => codecOf(t).to(x as never)).filter((r) => snap[t].get(r.id as string) !== JSON.stringify(r));
     if (changed.length)
       await rest(`${t}?on_conflict=id`, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify(changed) });
   }
   for (const t of [...TABLES].reverse()) {
-    const gone = [...snap[t].keys()].filter((id) => !(db[t] as { id: string }[]).some((x) => x.id === id));
+    const gone = [...snap[t].keys()].filter((id) => !rowsOf(db, t).some((x) => x.id === id));
     if (gone.length) await rest(`${t}?id=in.(${gone.join(",")})`, { method: "DELETE", headers: { Prefer: "return=minimal" } });
   }
 }
@@ -195,11 +210,19 @@ const FILE = process.env.DB_FILE ?? path.join(process.cwd(), "data", "db.json");
 
 async function loadFile(): Promise<{ db: DB; snap: Snap }> {
   try {
-    return { db: JSON.parse(await fs.readFile(FILE, "utf8")) as DB, snap: {} };
+    const db = JSON.parse(await fs.readFile(FILE, "utf8")) as DB;
+    db.settings ??= [];
+    db.barbers.forEach((b) => {
+      b.name ||= b.id === "david" ? "David" : b.id;
+      b.title ||= "Barbero";
+      b.active ??= true;
+    });
+    return { db, snap: {} };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     const db: DB = {
-      barbers: [{ id: "david" }],
+      settings: [],
+      barbers: [{ id: "david", name: "David", title: "Barbero principal", active: true }],
       appointments: [],
       blocks: [],
       reminders: [],
@@ -269,3 +292,42 @@ export async function loginUser(username: string, password: string): Promise<Log
 }
 
 export const loginAvailable = useSupabase;
+
+/** Para las páginas públicas: solo contenido y barberos, sin cargar citas. */
+export async function readPublic(): Promise<DB> {
+  if (!useSupabase()) return read((db) => db);
+  const [settings, barbers] = await Promise.all([fetchAll("site_settings").catch(() => [] as Row[]), fetchAll("barbers")]);
+  return { settings: settings.map(codec.site_settings.from), barbers: barbers.map(codec.barbers.from), appointments: [], blocks: [], reminders: [] };
+}
+
+// ---------------------------------------------------------------- Usuarios de barberos y fotos (solo Supabase)
+
+const needSupabase = () => {
+  if (!useSupabase()) throw new StoreError("nosupabase", "Esta función necesita Supabase configurado");
+};
+
+/** Usuario de cada barbero (sin hashes). */
+export async function barberUsernames(): Promise<Record<string, string>> {
+  if (!useSupabase()) return {};
+  const rows = (await rest("app_users?select=username,barber_id&role=eq.barber")) as { username: string; barber_id: string }[];
+  return Object.fromEntries(rows.map((r) => [r.barber_id, r.username]));
+}
+
+/** Crea o actualiza el usuario de un barbero. `password` null = conservar la actual. */
+export async function saveBarberUser(barberId: string, username: string, password: string | null) {
+  needSupabase();
+  await rest("rpc/save_barber_user", { method: "POST", body: JSON.stringify({ p_barber_id: barberId, p_username: username, p_password: password }) });
+}
+
+/** Sube un JPEG al almacén público "fotos" y devuelve su URL. */
+export async function uploadPhoto(bytes: ArrayBuffer, name: string): Promise<string> {
+  needSupabase();
+  const key = sbKey()!;
+  const res = await fetch(`${sbUrl()}/storage/v1/object/fotos/${name}`, {
+    method: "POST",
+    headers: { apikey: key, ...(key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}), "Content-Type": "image/jpeg" },
+    body: bytes,
+  });
+  if (!res.ok) throw new StoreError("upload", ((await res.json().catch(() => ({}))) as { message?: string }).message ?? `Error ${res.status}`);
+  return `${sbUrl()}/storage/v1/object/public/fotos/${name}`;
+}

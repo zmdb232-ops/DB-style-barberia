@@ -4,13 +4,14 @@ import { AnimatePresence, motion, useDragControls } from "motion/react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { BARBERS, BUSINESS, RULES, SERVICES } from "@/lib/config";
+import { RULES, type BarberPublic } from "@/lib/config";
 import { formatDateLong, formatDayNumber, formatMonthShort, formatPrice, formatTime, formatWeekdayShort } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { googleCalendarLink } from "@/lib/ics";
 import { bookingNoticeMessage, waLink } from "@/lib/messages";
 import { normalizePhone } from "@/lib/phone";
 import { addDays, dayHours, todayBogota } from "@/lib/rules";
+import type { Site } from "@/lib/site";
 import { IconArrow, IconBack, IconCalendar, IconCheck, IconClock, IconWhatsApp } from "./Icons";
 import { ImageSlot } from "./ImageSlot";
 import { Logo } from "./Logo";
@@ -28,17 +29,17 @@ interface Done {
   consent: boolean;
 }
 
-export function BookingWizard() {
+export function BookingWizard({ site, barbers }: { site: Site; barbers: BarberPublic[] }) {
   const params = useSearchParams();
   const preset = params.get("servicio");
-  const presetOk = SERVICES.some((s) => s.id === preset);
+  const presetOk = site.services.some((s) => s.id === preset);
 
   // Con un solo barbero no tiene sentido pedir que lo elijan: se salta ese paso.
-  const singleBarber = BARBERS.length === 1;
+  const singleBarber = barbers.length === 1;
   const [step, setStep] = useState(presetOk ? (singleBarber ? 2 : 1) : 0);
   const [dir, setDir] = useState(1);
   const [serviceId, setServiceId] = useState(presetOk ? (preset as string) : "");
-  const [barberId, setBarberId] = useState(BARBERS.length === 1 ? BARBERS[0].id : "");
+  const [barberId, setBarberId] = useState(barbers.length === 1 ? barbers[0].id : "");
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [name, setName] = useState("");
@@ -56,8 +57,8 @@ export function BookingWizard() {
   const dragControls = useDragControls();
   const selectedDateRef = useRef<HTMLButtonElement>(null);
 
-  const service = SERVICES.find((s) => s.id === serviceId);
-  const barber = BARBERS.find((b) => b.id === barberId);
+  const service = site.services.find((s) => s.id === serviceId);
+  const barber = barbers.find((b) => b.id === barberId);
 
   // Los días se calculan en el cliente para usar la fecha real de Colombia.
   useEffect(() => {
@@ -139,10 +140,10 @@ export function BookingWizard() {
 
   /* ---------- confirmación ---------- */
   if (done) {
-    const link = googleCalendarLink({ serviceName: done.serviceName, date: done.date, time: done.time, durationMin: done.durationMin });
+    const link = googleCalendarLink({ serviceName: done.serviceName, date: done.date, time: done.time, durationMin: done.durationMin }, site.address);
     // Mensaje ya escrito para avisar al negocio por WhatsApp (sin API: se abre WhatsApp y solo se pulsa enviar).
     const notice = waLink(
-      BUSINESS.whatsapp,
+      site.whatsapp,
       bookingNoticeMessage({ clientName: name.trim(), serviceName: done.serviceName, date: done.date, time: done.time, manageToken: done.token }, window.location.origin),
     );
     return (
@@ -220,7 +221,7 @@ export function BookingWizard() {
             {/* ---- 0 · servicio ---- */}
             {step === 0 && (
               <div className="stack">
-                {SERVICES.map((s) => (
+                {site.services.map((s) => (
                   <button key={s.id} type="button" className="choice" aria-pressed={serviceId === s.id} onClick={() => { haptic(); setServiceId(s.id); go(singleBarber ? 2 : 1); }}>
                     <span>
                       <strong>{s.name}</strong>
@@ -236,7 +237,7 @@ export function BookingWizard() {
             {step === 1 && (
               <div className="stack">
                 <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fill, minmax(8rem, 1fr))" }}>
-                  {BARBERS.map((b) => (
+                  {barbers.map((b) => (
                     <button key={b.id} type="button" aria-pressed={barberId === b.id} onClick={() => { haptic(); setBarberId(b.id); go(2); }} className="choice" style={{ flexDirection: "column", alignItems: "stretch" }}>
                       <ImageSlot src={b.photo} alt={`Barbero ${b.name}`} ratio="1 / 1" label={b.name} />
                       <span><strong>{b.name}</strong><small>{b.role}</small></span>
@@ -257,7 +258,7 @@ export function BookingWizard() {
                   ) : (
                     <div className="dates">
                       {days.map((d) => (
-                        <button key={d} ref={date === d ? selectedDateRef : undefined} type="button" className="date-chip" disabled={!dayHours(d)} aria-pressed={date === d} onClick={() => { haptic(); setDate(d); }} aria-label={formatDateLong(d)}>
+                        <button key={d} ref={date === d ? selectedDateRef : undefined} type="button" className="date-chip" disabled={!dayHours(d, site)} aria-pressed={date === d} onClick={() => { haptic(); setDate(d); }} aria-label={formatDateLong(d)}>
                           <small>{formatWeekdayShort(d)}</small>
                           <b>{formatDayNumber(d)}</b>
                           <small>{formatMonthShort(d)}</small>

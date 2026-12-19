@@ -23,6 +23,10 @@ export interface Appointment {
 
 export interface Barber {
   id: string;
+  name: string;
+  title: string;
+  photo?: string;
+  active: boolean;
   phone?: string;
   calendar?: { refreshToken: string; connectedAt: number };
 }
@@ -48,8 +52,14 @@ export interface Reminder {
   sentAt?: number;
 }
 
+export interface Setting {
+  id: string; // "site"
+  data: Partial<import("./site").Site>;
+}
+
 export interface DB {
   barbers: Barber[];
+  settings: Setting[];
   appointments: Appointment[];
   blocks: Block[];
   reminders: Reminder[];

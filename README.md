@@ -41,7 +41,7 @@ Los usuarios del panel no van en variables de entorno: se crean en Supabase con 
 | `src/components/` | Landing, asistente de reserva, login, panel admin, hojas inferiores, skeletons. |
 | `public/images/` | Tus fotos (ver `LEEME.txt`). |
 | `docs/` | `vercel.md` (despliegue), `whatsapp.md` (mensajes) y `movil.md` (móvil y PWA). |
-| `supabase/schema.sql` | Esquema de base de datos para Supabase. |
+| `supabase/schema.sql`, `actualizacion-panel.sql` | Esquema de base de datos para Supabase (ejecutar en ese orden). |
 
 ## Reglas de negocio (`config.ts`)
 
@@ -54,6 +54,12 @@ Los usuarios del panel no van en variables de entorno: se crean en Supabase con 
 - Festivos y vacaciones: `closedDates` o bloqueos desde el panel (pestaña Bloqueos).
 - Teléfono: celular colombiano (10 dígitos, empieza por 3), normalizado a `57XXXXXXXXXX`.
 - Todo se vuelve a validar en el servidor dentro de una transacción: dos clientes no pueden tomar el mismo turno.
+
+## Panel de administrador
+
+- **Barberos**: crear, editar, desactivar; usuario y contraseña (cifrada en la base); foto y citas próximas.
+- **Página**: frase, dirección, WhatsApp, servicios y precios, galería, horarios y días cerrados. `config.ts` solo da los valores iniciales.
+- **Google Calendar**: cada barbero entra con su usuario y conecta su Gmail en *Conexiones*.
 
 ## WhatsApp (sin API de Meta)
 

@@ -4,7 +4,8 @@ import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BUSINESS } from "@/lib/config";
+import type { BarberInfo } from "@/lib/barbers";
+import { api } from "@/lib/client-api";
 import { formatDateLong, formatPrice, formatTime } from "@/lib/format";
 import { haptic } from "@/lib/haptics";
 import { clientMessage, REMINDER_LABEL, waLink } from "@/lib/messages";
@@ -12,36 +13,32 @@ import { formatPhone } from "@/lib/phone";
 import { addDays } from "@/lib/rules";
 import type { ReminderItem } from "@/lib/reminders";
 import type { Appointment, Block } from "@/lib/types";
-import { IconBack, IconBan, IconCalendar, IconChat, IconPlug, IconWhatsApp } from "./Icons";
+import { Barbers } from "./admin/Barbers";
+import { Connections } from "./admin/Connections";
+import { SiteEditor } from "./admin/SiteEditor";
+import { IconBack, IconBan, IconCalendar, IconChat, IconPin, IconPlug, IconScissors, IconWhatsApp } from "./Icons";
 import { Logo } from "./Logo";
 import { Sheet } from "./Sheet";
 import { AppointmentSkeleton, Skeleton } from "./Skeleton";
 
 const TABS = [
-  { id: "agenda", label: "Agenda", Icon: IconCalendar },
-  { id: "bloqueos", label: "Bloqueos", Icon: IconBan },
-  { id: "mensajes", label: "Mensajes", Icon: IconChat },
-  { id: "integraciones", label: "Conexiones", Icon: IconPlug },
+  { id: "agenda", label: "Agenda", Icon: IconCalendar, adminOnly: false },
+  { id: "bloqueos", label: "Bloqueos", Icon: IconBan, adminOnly: false },
+  { id: "mensajes", label: "Mensajes", Icon: IconChat, adminOnly: false },
+  { id: "barberos", label: "Barberos", Icon: IconScissors, adminOnly: true },
+  { id: "pagina", label: "Página", Icon: IconPin, adminOnly: true },
+  { id: "conexiones", label: "Conexiones", Icon: IconPlug, adminOnly: false },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
 const STATUS: Record<string, string> = { confirmed: "Confirmada", completed: "Completada", canceled: "Cancelada", no_show: "No asistió" };
 const SWIPE_W = 176;
 
-interface StatusData {
-  calendar: { configured: boolean; connected: string[] };
-  dueReminders: number;
-}
-
-async function api<T>(url: string, init?: RequestInit): Promise<{ ok: boolean; data: T & { error?: string } }> {
-  const res = await fetch(url, init);
-  return { ok: res.ok, data: await res.json().catch(() => ({})) };
-}
-
 export function AdminPanel({ name, role, today, barberId }: { name: string; role: "admin" | "barber"; today: string; barberId: string }) {
   const router = useRouter();
   const params = useSearchParams();
   const [tab, setTab] = useState<Tab>("agenda");
+  const tabs = TABS.filter((t) => role === "admin" || !t.adminOnly);
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -70,7 +67,7 @@ export function AdminPanel({ name, role, today, barberId }: { name: string; role
 
       {/* Pestañas superiores: escritorio */}
       <div className="tabs desktop-only" role="tablist">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button key={t.id} role="tab" aria-selected={tab === t.id} className="tab" onClick={() => select(t.id)}>
             {t.label}
             {tab === t.id && <motion.span layoutId="tab-ind" className="tab-indicator" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
@@ -83,13 +80,15 @@ export function AdminPanel({ name, role, today, barberId }: { name: string; role
           {tab === "agenda" && <Agenda today={today} />}
           {tab === "bloqueos" && <Blocks today={today} barberId={barberId} role={role} />}
           {tab === "mensajes" && <Messages />}
-          {tab === "integraciones" && <Integrations barberId={barberId} />}
+          {tab === "barberos" && <Barbers />}
+          {tab === "pagina" && <SiteEditor />}
+          {tab === "conexiones" && <Connections role={role} />}
         </motion.div>
       </AnimatePresence>
 
       {/* Navegación inferior: móvil */}
       <nav className="tabbar" role="tablist" aria-label="Secciones del panel">
-        {TABS.map(({ id, label, Icon }) => (
+        {tabs.map(({ id, label, Icon }) => (
           <button key={id} role="tab" aria-selected={tab === id} onClick={() => select(id)}>
             {tab === id && <motion.span layoutId="tabbar-pill" className="pill" transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
             <Icon />
@@ -104,7 +103,7 @@ export function AdminPanel({ name, role, today, barberId }: { name: string; role
 /* ------------------------------------------------------------------ Agenda */
 function Agenda({ today }: { today: string }) {
   const [date, setDate] = useState(today);
-  const [items, setItems] = useState<Appointment[] | null>(null);
+  const [items, setItems] = useState<(Appointment & { barberName?: string })[] | null>(null);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Appointment | null>(null);
   const [pull, setPull] = useState(0);
@@ -180,7 +179,7 @@ function Agenda({ today }: { today: string }) {
     haptic("success");
     setError("");
     setSelected(null);
-    setItems((prev) => prev?.map((a) => (a.id === id ? r.data.item : a)) ?? prev);
+    setItems((prev) => prev?.map((a) => (a.id === id ? { ...a, ...r.data.item } : a)) ?? prev);
   }
 
   const active = items?.filter((a) => a.status === "confirmed" || a.status === "completed") ?? [];
@@ -253,7 +252,7 @@ function Agenda({ today }: { today: string }) {
 
 /** Tarjeta de cita: toque = opciones; arrastre a la izquierda = acciones rápidas (móvil). */
 function SwipeCard({ appt: a, onOpen, onComplete, onCancel, onAct }: {
-  appt: Appointment;
+  appt: Appointment & { barberName?: string };
   onOpen: () => void;
   onComplete: () => void;
   onCancel: () => void;
@@ -294,6 +293,7 @@ function SwipeCard({ appt: a, onOpen, onComplete, onCancel, onAct }: {
         </div>
         <div>
           <p style={{ fontWeight: 700 }}>{a.clientName}</p>
+          {a.barberName && <p className="gold" style={{ fontSize: "var(--fs-xs)" }}>con {a.barberName}</p>}
           <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>{a.serviceName} · {formatPrice(a.price)}</p>
           <div className="row" style={{ marginTop: 8 }}>
             <span className={`badge badge-${a.status}`}>{STATUS[a.status]}</span>
@@ -316,7 +316,13 @@ function SwipeCard({ appt: a, onOpen, onComplete, onCancel, onAct }: {
 }
 
 /* ---------------------------------------------------------------- Bloqueos */
-function Blocks({ today, barberId, role }: { today: string; barberId: string; role: "admin" | "barber" }) {
+function Blocks({ today, barberId: ownId, role }: { today: string; barberId: string; role: "admin" | "barber" }) {
+  const [barbers, setBarbers] = useState<BarberInfo[]>([]);
+  const [chosen, setChosen] = useState("");
+  const barberId = role === "barber" ? ownId : chosen || barbers[0]?.id || "";
+  useEffect(() => {
+    void api<{ items: BarberInfo[] }>("/api/admin/barbers").then((r) => r.ok && setBarbers(r.data.items.filter((b) => b.active)));
+  }, []);
   const [items, setItems] = useState<Block[] | null>(null);
   const [date, setDate] = useState(today);
   const [from, setFrom] = useState("09:00");
@@ -359,6 +365,14 @@ function Blocks({ today, barberId, role }: { today: string; barberId: string; ro
     <div className="stack">
       <p className="muted">Bloquea horas o días completos (vacaciones, trámites, festivos). Esas horas dejan de aparecer al reservar.</p>
       <form className="card stack" onSubmit={add}>
+        {role === "admin" && (
+          <label className="field">
+            <span className="label">Barbero</span>
+            <select className="input" value={barberId} onChange={(e) => setChosen(e.target.value)}>
+              {barbers.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          </label>
+        )}
         <div style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(9rem, 1fr))" }}>
           <div className="field"><label className="label" htmlFor="b-date">Fecha</label><input id="b-date" type="date" className="input" min={today} value={date} onChange={(e) => setDate(e.target.value)} required /></div>
           <div className="field"><label className="label" htmlFor="b-from">Desde</label><input id="b-from" type="time" className="input" value={from} onChange={(e) => setFrom(e.target.value)} required /></div>
@@ -375,6 +389,7 @@ function Blocks({ today, barberId, role }: { today: string; barberId: string; ro
         <div key={b.id} className="card row-between">
           <div>
             <p style={{ fontWeight: 700, textTransform: "capitalize" }}>{formatDateLong(b.date)}</p>
+            {role === "admin" && <p className="gold" style={{ fontSize: "var(--fs-xs)" }}>{barbers.find((x) => x.id === b.barberId)?.name ?? b.barberId}</p>}
             <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>{formatTime(b.from)} – {formatTime(b.to)}{b.reason ? ` · ${b.reason}` : ""}</p>
           </div>
           <button className="btn btn-danger btn-sm" onClick={() => remove(b.id)}>Quitar</button>
@@ -385,18 +400,6 @@ function Blocks({ today, barberId, role }: { today: string; barberId: string; ro
 }
 
 /* ---------------------------------------------------------------- Mensajes */
-function useStatus() {
-  const [status, setStatus] = useState<StatusData | null>(null);
-  const load = useCallback(async () => {
-    const r = await api<StatusData>("/api/admin/status");
-    if (r.ok) setStatus(r.data);
-  }, []);
-  useEffect(() => {
-    void load();
-  }, [load]);
-  return { status, reload: load };
-}
-
 /** Mensajes de WhatsApp listos para enviar: un toque abre WhatsApp con el texto escrito. */
 function Messages() {
   const [items, setItems] = useState<ReminderItem[] | null>(null);
@@ -471,37 +474,6 @@ function Messages() {
           {sent.map((i) => <Card key={i.id} i={i} action={false} />)}
         </>
       )}
-    </div>
-  );
-}
-
-/* ----------------------------------------------------------- Integraciones */
-function Integrations({ barberId }: { barberId: string }) {
-  const { status } = useStatus();
-  const connected = status?.calendar.connected.includes(barberId);
-
-  return (
-    <div className="grid-cards">
-      <div className="card stack">
-        <p className="eyebrow row"><IconWhatsApp width={16} height={16} /> WhatsApp</p>
-        <p className="banner banner-ok">Sin API: los mensajes se abren en tu WhatsApp ya escritos.</p>
-        <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>
-          Número del negocio: +{BUSINESS.whatsapp} (cámbialo en <code>NEXT_PUBLIC_BUSINESS_WHATSAPP</code>). Los clientes te avisan al reservar con un toque y tú les envías la confirmación y los recordatorios desde la pestaña Mensajes.
-        </p>
-      </div>
-      <div className="card stack">
-        <p className="eyebrow row"><IconCalendar width={16} height={16} /> Google Calendar</p>
-        {!status ? <Skeleton h={22} /> : !status.calendar.configured ? (
-          <p className="banner">Falta configurar <code>GOOGLE_CLIENT_ID</code> y <code>GOOGLE_CLIENT_SECRET</code>.</p>
-        ) : connected ? (
-          <p className="banner banner-ok">Calendario conectado. Cada cita crea un evento con recordatorio.</p>
-        ) : (
-          <>
-            <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>Conecta tu calendario para que cada cita aparezca automáticamente.</p>
-            <a className="btn btn-primary btn-sm" href={`/api/calendar/connect?barber=${barberId}`}>Conectar Google Calendar</a>
-          </>
-        )}
-      </div>
     </div>
   );
 }

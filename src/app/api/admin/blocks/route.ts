@@ -1,5 +1,4 @@
 import { randomUUID } from "crypto";
-import { BARBERS } from "@/lib/config";
 import { err, json, readJson, requireSession } from "@/lib/guard";
 import { appointmentInterval, isValidDate, isValidTime, toMin } from "@/lib/rules";
 import { read, tx } from "@/lib/store";
@@ -26,8 +25,8 @@ export async function POST(req: Request) {
   if (!body || !isValidDate(body.date) || !isValidTime(body.from) || !isValidTime(body.to)) return err(400, "Datos inválidos");
   if (toMin(body.from) >= toMin(body.to)) return err(400, "La hora final debe ser posterior a la inicial");
 
-  const barberId = session.role === "barber" ? session.id : typeof body.barberId === "string" ? body.barberId : BARBERS[0].id;
-  if (!BARBERS.some((b) => b.id === barberId)) return err(400, "Barbero inválido");
+  const barberId = session.role === "barber" ? session.id : typeof body.barberId === "string" ? body.barberId : "";
+  if (!(await read((db) => db.barbers.some((b) => b.id === barberId)))) return err(400, "Barbero inválido");
   const { date, from, to } = body;
 
   const result = await tx((db) => {

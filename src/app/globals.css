@@ -385,3 +385,12 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
   .snap-row.snap-photos { grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); }
   .snap-row > * { flex: none; }
 }
+
+/* Editor del panel */
+details > summary { cursor: pointer; font-family: var(--font-serif); font-size: var(--fs-lg); min-height: 32px; }
+.edit-box { border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--s-3); }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-3); }
+.pair .input { min-width: 0; }
+/* La barra inferior admite 4 o 6 secciones */
+.tabbar { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.tabbar button { font-size: 0.625rem; }
