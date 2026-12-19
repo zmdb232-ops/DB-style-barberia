@@ -175,7 +175,7 @@ export function Landing() {
       </AnimatePresence>
 
       <footer className="footer" style={{ paddingBottom: "calc(96px + env(safe-area-inset-bottom))" }}>
-        <Logo size="1rem" /> · Calidad en cada detalle
+        <Logo size="1rem" /> · Calidad en cada detalle · <Link href="/privacidad">Privacidad</Link>
       </footer>
     </main>
   );
