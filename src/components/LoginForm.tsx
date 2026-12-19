@@ -63,9 +63,9 @@ export function LoginForm() {
           <h1 className="display" style={{ fontSize: "var(--fs-xl)" }}>Acceso <em>DBStyle.</em></h1>
         </div>
 
-        <div role="tablist" aria-label="Tipo de usuario" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
+        <div role="tablist" aria-label="Tipo de usuario" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 8 }}>
           {ROLES.map((r) => (
-            <button key={r.id} type="button" role="tab" aria-selected={role === r.id} onClick={() => setRole(r.id)} className="btn btn-sm btn-ghost" style={{ position: "relative", border: "1px solid var(--line)", color: role === r.id ? "var(--ink)" : undefined }}>
+            <button key={r.id} type="button" role="tab" aria-selected={role === r.id} onClick={() => setRole(r.id)} className="btn btn-sm btn-ghost" style={{ position: "relative", padding: "0 6px", letterSpacing: "0.05em", border: "1px solid var(--line)", color: role === r.id ? "var(--ink)" : undefined }}>
               {role === r.id && <motion.span layoutId="role-pill" style={{ position: "absolute", inset: -1, borderRadius: "var(--r-md)", background: "var(--gold)" }} transition={{ type: "spring", stiffness: 420, damping: 34 }} />}
               <span style={{ position: "relative" }}>{r.id === "barber" && <IconScissors width={14} height={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />}{r.label}</span>
             </button>
