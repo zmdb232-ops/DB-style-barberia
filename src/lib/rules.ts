@@ -66,14 +66,19 @@ export function computeSlots(date: string, service: Service | undefined, busy: I
   const latest = now + RULES.maxAdvanceDays * 864e5;
 
   const slots: string[] = [];
-  for (let start = open; start + service.durationMin <= close; start += RULES.slotStepMin) {
+  // Cada turno dura lo que dura el corte: el siguiente empieza al terminar + el margen.
+  // Si choca con un descanso o una cita, salta justo a donde eso termina (sin huecos muertos).
+  for (let start = open; start + service.durationMin <= close; ) {
     const end = start + service.durationMin;
+    const clash = [...breaks, ...busy].find((b) => start < b.to && end > b.from);
+    if (clash) {
+      start = clash.to;
+      continue;
+    }
     const time = fromMin(start);
     const at = epoch(date, time);
-    if (at < earliest || at > latest) continue;
-    if (breaks.some((b) => start < b.to && end > b.from)) continue;
-    if (busy.some((b) => start < b.to && end > b.from)) continue;
-    slots.push(time);
+    if (at >= earliest && at <= latest) slots.push(time);
+    start = end + RULES.bufferMin;
   }
   return slots;
 }

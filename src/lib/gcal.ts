@@ -77,26 +77,31 @@ function eventBody(a: Appointment) {
 
 const EVENTS = "https://www.googleapis.com/calendar/v3/calendars/primary/events";
 
-/** Crea el evento y guarda su id en la cita. Devuelve false si no hay calendario conectado. */
-export async function createCalendarEvent(a: Appointment): Promise<boolean> {
-  if (!gcalConfigured()) return false;
+/**
+ * Crea el evento directamente en el calendario del barbero (sin invitaciones) y guarda su id en la cita.
+ * Devuelve null si salió bien, o el motivo del fallo en palabras para el panel.
+ */
+export async function createCalendarEvent(a: Appointment): Promise<string | null> {
+  if (!gcalConfigured()) return "Google Calendar no está configurado";
   const token = await accessToken(a.barberId);
-  if (!token) return false;
+  if (!token) return "Ese barbero no tiene su calendario conectado (pestaña Conexiones)";
   const res = await fetch(EVENTS, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(eventBody(a)),
   });
   if (!res.ok) {
-    console.error("[gcal] crear evento falló", res.status, await res.text());
-    return false;
+    const e = (await res.json().catch(() => ({}))) as { error?: { message?: string; errors?: { reason?: string }[] } };
+    console.error("[gcal] crear evento falló", res.status, e.error?.message);
+    if (e.error?.errors?.[0]?.reason === "accessNotConfigured") return "Falta activar la Google Calendar API en Google Cloud";
+    return `Google Calendar respondió: ${e.error?.message ?? res.status}`;
   }
   const { id } = (await res.json()) as { id: string };
   await tx((db) => {
     const x = db.appointments.find((p) => p.id === a.id);
     if (x) x.calendarEventId = id;
   });
-  return true;
+  return null;
 }
 
 export async function deleteCalendarEvent(a: Appointment): Promise<void> {

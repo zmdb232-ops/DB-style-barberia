@@ -49,6 +49,12 @@ export function Barbers() {
     void load();
   }
 
+  async function setPhoto(id: string, photo: string) {
+    const r = await sendJson(`/api/admin/barbers/${id}`, "PATCH", { photo });
+    if (!r.ok) return setError(r.data.error ?? "No se pudo guardar la foto");
+    void load();
+  }
+
   async function toggle(b: BarberInfo) {
     if (b.active && !confirm(`¿Desactivar a ${b.name}? Dejará de aparecer para reservar y no podrá entrar. Sus citas se conservan.`)) return;
     const r = await sendJson(`/api/admin/barbers/${b.id}`, "PATCH", { active: !b.active });
@@ -76,7 +82,7 @@ export function Barbers() {
         {items?.map((b) => (
           <div key={b.id} className="card stack" style={{ opacity: b.active ? 1 : 0.55 }}>
             <div className="row" style={{ flexWrap: "nowrap" }}>
-              <div style={{ width: 72, flex: "none" }}><ImageSlot src={b.photo ?? undefined} alt={b.name} ratio="1 / 1" label=" " /></div>
+              <div style={{ width: 72, flex: "none" }}><ImageSlot key={b.photo} src={b.photo ?? undefined} alt={b.name} ratio="1 / 1" label=" " /></div>
               <div>
                 <p className="display" style={{ fontSize: "var(--fs-lg)" }}>{b.name}</p>
                 <p className="muted" style={{ fontSize: "var(--fs-sm)" }}>{b.title}</p>
@@ -90,6 +96,7 @@ export function Barbers() {
               <p>Google Calendar: {b.calendarConnected ? "conectado" : "sin conectar"}</p>
             </div>
             <div className="row">
+              <PhotoPicker label={b.photo ? "Cambiar foto" : "Subir foto"} onUploaded={(url) => void setPhoto(b.id, url)} />
               <button className="btn btn-ghost btn-sm" onClick={() => open(b)}>Editar</button>
               <button className={`btn btn-sm ${b.active ? "btn-danger" : "btn-ghost"}`} onClick={() => toggle(b)}>{b.active ? "Desactivar" : "Activar"}</button>
             </div>

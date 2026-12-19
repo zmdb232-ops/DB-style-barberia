@@ -51,8 +51,6 @@ export interface DayHours {
 }
 
 export const RULES = {
-  /** Cada cuántos minutos arranca un turno en la parrilla. */
-  slotStepMin: 30,
   /** Margen de limpieza/preparación entre dos citas del mismo barbero. */
   bufferMin: 10,
   /** No se puede reservar con menos de X minutos de anticipación. */

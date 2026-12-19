@@ -46,7 +46,7 @@ Los usuarios del panel no van en variables de entorno: se crean en Supabase con 
 ## Reglas de negocio (`config.ts`)
 
 - Horario por día con descansos. Por defecto: lunes a viernes 9:00–19:00 con almuerzo 13:00–14:00, sábado 9:00–17:00, domingo cerrado.
-- Parrilla de turnos cada 30 min; cada servicio tiene su duración.
+- Los turnos se ajustan a la duración del servicio (uno de 50 min se ofrece 9:00, 10:00, 11:00…); cada servicio tiene su duración.
 - Buffer de 10 min entre citas del mismo barbero.
 - No se reserva con menos de 60 min de anticipación ni a más de 30 días.
 - Máximo 2 citas futuras activas por teléfono.

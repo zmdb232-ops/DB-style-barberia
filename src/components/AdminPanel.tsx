@@ -166,7 +166,7 @@ function Agenda({ today }: { today: string }) {
     };
   }, []);
 
-  async function act(id: string, action: "cancel" | "complete" | "noshow" | "confirm") {
+  async function act(id: string, action: "cancel" | "complete" | "noshow" | "confirm" | "calendar") {
     const r = await api<{ item: Appointment }>(`/api/admin/appointments/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -174,6 +174,7 @@ function Agenda({ today }: { today: string }) {
     });
     if (!r.ok) {
       haptic("error");
+      setSelected(null); // que se vea el aviso
       return setError(r.data.error ?? "No se pudo actualizar");
     }
     haptic("success");
@@ -237,6 +238,7 @@ function Agenda({ today }: { today: string }) {
             <a className="btn btn-ghost btn-block" href={`tel:+${selected.phone}`}>Llamar {formatPhone(selected.phone)}</a>
             {selected.status === "confirmed" && (
               <>
+                {!selected.calendarEventId && <button className="btn btn-ghost btn-block" onClick={() => act(selected.id, "calendar")}>Enviar a Google Calendar</button>}
                 {!selected.clientConfirmed && <button className="btn btn-ghost btn-block" onClick={() => act(selected.id, "confirm")}>Cliente confirmó</button>}
                 <button className="btn btn-primary btn-block" onClick={() => act(selected.id, "complete")}>Marcar completada</button>
                 <button className="btn btn-ghost btn-block" onClick={() => act(selected.id, "noshow")}>No asistió</button>
@@ -256,7 +258,7 @@ function SwipeCard({ appt: a, onOpen, onComplete, onCancel, onAct }: {
   onOpen: () => void;
   onComplete: () => void;
   onCancel: () => void;
-  onAct: (id: string, action: "cancel" | "complete" | "noshow" | "confirm") => void;
+  onAct: (id: string, action: "cancel" | "complete" | "noshow" | "confirm" | "calendar") => void;
 }) {
   const controls = useAnimationControls();
   const swipeable = a.status === "confirmed";
@@ -298,6 +300,7 @@ function SwipeCard({ appt: a, onOpen, onComplete, onCancel, onAct }: {
           <div className="row" style={{ marginTop: 8 }}>
             <span className={`badge badge-${a.status}`}>{STATUS[a.status]}</span>
             {a.status === "confirmed" && a.clientConfirmed && <span className="badge badge-completed">Cliente confirmó</span>}
+            {a.calendarEventId && <span className="badge">En Calendar</span>}
             <a className="muted row" style={{ fontSize: "var(--fs-xs)", gap: 4 }} href={`https://wa.me/${a.phone}`} target="_blank" rel="noopener noreferrer" onClick={(e) => e.stopPropagation()}>
               <IconWhatsApp width={14} height={14} /> {formatPhone(a.phone)}
             </a>

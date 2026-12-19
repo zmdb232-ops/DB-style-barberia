@@ -40,7 +40,10 @@ export function Connections({ role }: { role: "admin" | "barber" }) {
           <div key={b.id} className="row-between">
             <span>{b.name}</span>
             {b.calendarConnected ? (
-              <span className="badge badge-completed">Conectado</span>
+              <span className="row">
+                <span className="badge badge-completed">Conectado</span>
+                <a className="link-back" href={`/api/calendar/connect?barber=${b.id}`}>Cambiar cuenta</a>
+              </span>
             ) : (
               <a className="btn btn-primary btn-sm" href={`/api/calendar/connect?barber=${b.id}`}>Conectar</a>
             )}
